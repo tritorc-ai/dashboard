@@ -128,6 +128,29 @@ export interface AdRow {
   leads: number;
 }
 
+/**
+ * A tagged link created before posting. Its `id` is the link's utm_content, so Google Analytics
+ * sessions carrying that id can be tied to the post once the post is attached.
+ */
+export interface UtmLink {
+  id: string;
+  /** ISO timestamp */
+  createdAt: string;
+  platform: Platform;
+  /** The website page the link points to (without tags) */
+  pageUrl: string;
+  /** utm_campaign slug ("" when none) */
+  campaign: string;
+  /** Short note of what the post is, e.g. "Diwali greeting" */
+  label: string;
+  /** The full link to paste into the post */
+  taggedUrl: string;
+  /** The published post's own URL, once known */
+  postUrl?: string;
+  /** The dashboard post this link belongs to, once attached */
+  postId?: string;
+}
+
 /** One bar in an audience breakdown (e.g. followers by country). */
 export interface AudienceRow {
   accountId: string;
@@ -151,6 +174,8 @@ export interface Dataset {
   /** Daily Meta ad performance per campaign (live from the Marketing API; absent when not connected) */
   ads?: AdRow[];
   adsCurrency?: string;
+  /** Tagged links the team created before posting (see the UTM links page) */
+  utmLinks?: UtmLink[];
   /** First/last day each account's reports cover (absent for sample data) */
   coverage?: Record<string, { from: string; to: string }>;
   /** Status of live API connections, by source */

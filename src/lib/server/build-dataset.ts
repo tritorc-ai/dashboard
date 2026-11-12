@@ -4,6 +4,7 @@ import { fetchGa4 } from "./ga4-api";
 import { fetchMeta, type MetaLive } from "./meta-api";
 import { fetchMetaAds } from "./meta-ads";
 import { fetchYouTube } from "./youtube-api";
+import { readLinks } from "./utm-store";
 
 /**
  * Dataset = platform exports (history, private analytics) + live API data (fresh numbers).
@@ -64,6 +65,7 @@ export async function buildDataset(opts: { force?: boolean } = {}): Promise<Data
   const syncTimes = [yt.data?.syncedAt, meta.data?.syncedAt].filter((x): x is string => !!x).sort();
   if (syncTimes.length) base.updatedAt = syncTimes[syncTimes.length - 1];
   base.live = live;
+  base.utmLinks = readLinks();
   return base;
 }
 

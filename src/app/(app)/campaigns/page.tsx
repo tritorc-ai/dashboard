@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, Copy, Plus } from "lucide-react";
+import Link from "next/link";
+import { Plus } from "lucide-react";
 import { BarList, Button, Card, CardHeader, Empty, PageHeader, Segmented, Select } from "@/components/ui";
 import { PageLoading } from "@/components/loading";
 import { useData } from "@/components/data-provider";
@@ -11,8 +12,6 @@ import { engagements, fmtMoney, fmtNum, fmtPct, groupBy, sum, sumOrNull, ymd } f
 import type { Dataset, Post } from "@/lib/types";
 
 type Metric = "engagements" | "leads" | "clicks";
-
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 /** Meta ads (Marketing API): spend, clicks, leads and cost per lead for the selected period. */
 function MetaAdsCard({ ds, from, to }: { ds: Dataset; from: string; to: string }) {
@@ -150,13 +149,6 @@ export default function CampaignsPage() {
     });
   }, [ds, d]);
 
-  // UTM builder state
-  const [url, setUrl] = useState("https://www.tritorc.com/");
-  const [source, setSource] = useState("linkedin");
-  const [utmCampaign, setUtmCampaign] = useState("");
-  const [content, setContent] = useState("");
-  const [copied, setCopied] = useState(false);
-
   if (!ds || !d) return <PageLoading />;
 
   const funnelPosts: Post[] = selected === "__all" ? d.inPeriod : d.inPeriod.filter((p) => (selected === "__none" ? !p.campaignId : p.campaignId === selected));
@@ -172,28 +164,6 @@ export default function CampaignsPage() {
   const compare = rows
     .filter((r) => r.id !== "__none")
     .map((r) => ({ label: r.name, value: metric === "engagements" ? r.engagements : (r[metric] as number | null) }));
-
-  let tagged = "Enter a page URL";
-  try {
-    const u = new URL(url);
-    u.searchParams.set("utm_source", source);
-    u.searchParams.set("utm_medium", "organic_social");
-    if (utmCampaign) u.searchParams.set("utm_campaign", utmCampaign);
-    if (content) u.searchParams.set("utm_content", content);
-    tagged = u.toString();
-  } catch {
-    /* invalid URL — keep the hint text */
-  }
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(tagged);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
 
   return (
     <>
@@ -334,42 +304,11 @@ export default function CampaignsPage() {
         </Card>
 
         <Card>
-          <CardHeader title="UTM link builder" hint="Tag links in posts so website visits can be matched back to them" />
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="space-y-1 text-sm sm:col-span-2">
-              <span className="text-xs text-muted">Page URL</span>
-              <input value={url} onChange={(e) => setUrl(e.target.value)} className="h-9 w-full rounded-lg border border-line bg-surface px-2.5" />
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-xs text-muted">Source</span>
-              <Select value={source} onChange={(e) => setSource(e.target.value)} className="w-full">
-                <option>linkedin</option>
-                <option>instagram</option>
-                <option>facebook</option>
-              </Select>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-xs text-muted">Campaign</span>
-              <Select value={utmCampaign} onChange={(e) => setUtmCampaign(e.target.value)} className="w-full">
-                <option value="">—</option>
-                {ds.campaigns.map((c) => (
-                  <option key={c.id} value={slug(c.name)}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="space-y-1 text-sm sm:col-span-2">
-              <span className="text-xs text-muted">Content (post ID or short label)</span>
-              <input value={content} onChange={(e) => setContent(e.target.value)} placeholder="post_001" className="h-9 w-full rounded-lg border border-line bg-surface px-2.5" />
-            </label>
-          </div>
-          <div className="mt-3 flex items-start gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-lg bg-surface-2 p-2.5 font-mono text-xs">{tagged}</code>
-            <Button onClick={copy} aria-label="Copy link">
-              {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-            </Button>
-          </div>
+          <CardHeader title="UTM links" hint="Tag every link before posting so website visits can be matched back to posts" />
+          <p className="text-sm text-muted">Create the tagged link for a post, attach the published post afterwards and see which posts are missing a tracked link.</p>
+          <Link href="/utm" className="mt-3 inline-flex h-9 items-center rounded-lg border border-brand bg-brand px-3.5 text-sm font-medium text-white hover:opacity-90">
+            Open UTM links
+          </Link>
         </Card>
       </div>
     </>

@@ -12,6 +12,7 @@ import {
 import { loadDataset } from "@/lib/data";
 import type { Campaign, Dataset, PlannedPost, PostEdit, WebRow } from "@/lib/types";
 import { isSocial } from "@/lib/web";
+import { resolveLinkPosts } from "@/lib/utm";
 
 /**
  * Holds the dataset plus the changes marketing makes in the UI (tags, leads,
@@ -118,9 +119,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (!base) return null;
     const web = webOverride ?? base.web;
     // sessions per post come from GA4: social rows whose utm_content is the post ID
+    // utm_content is either a post ID (old links) or a tagged link's id that has been attached to a post
+    const linkPost = resolveLinkPosts(base.utmLinks, base.posts);
     const sessionsByPost = new Map<string, number>();
     for (const r of web) {
-      if (r.content && isSocial(r)) sessionsByPost.set(r.content, (sessionsByPost.get(r.content) ?? 0) + r.sessions);
+      if (!r.content || !isSocial(r)) continue;
+      const pid = linkPost.get(r.content) ?? r.content;
+      sessionsByPost.set(pid, (sessionsByPost.get(pid) ?? 0) + r.sessions);
     }
     const posts = base.posts.map((p) => {
       const e = overlay.edits[p.id];

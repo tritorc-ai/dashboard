@@ -13,6 +13,7 @@ import { parseGaCsv, type GaParseResult } from "@/lib/import/ga";
 import { delta, fmtCompact, fmtDate, fmtNum, fmtPct, groupBy, sum, timeBuckets, ymd } from "@/lib/metrics";
 import { CHANNELS, classifyChannel, GA_COLUMNS, GA_TEMPLATE_ROWS, isPaidSocial, isSocial, rowPlatform } from "@/lib/web";
 import { PLATFORM_COLOR } from "@/lib/filters";
+import { resolveLinkPosts } from "@/lib/utm";
 import type { WebRow } from "@/lib/types";
 
 const sessionsOf = (r: WebRow[]) => sum(r, (x) => x.sessions);
@@ -75,7 +76,8 @@ export default function WebsitePage() {
 
     // post-level traffic: social rows whose utm_content is a known post ID
     const postsById = new Map(ds.posts.map((p) => [p.id, p]));
-    const byPost = [...groupBy(social.filter((r) => r.content), (r) => r.content)]
+    const linkPost = resolveLinkPosts(ds.utmLinks, ds.posts);
+    const byPost = [...groupBy(social.filter((r) => r.content), (r) => linkPost.get(r.content) ?? r.content)]
       .map(([id, rows]) => ({ post: postsById.get(id), id, sessions: sessionsOf(rows), keys: sum(rows, (x) => x.keyEvents), rate: rate(rows) }))
       .sort((a, b) => b.sessions - a.sessions);
     const matched = byPost.filter((x) => x.post);
@@ -287,7 +289,7 @@ export default function WebsitePage() {
                   </tbody>
                 </table>
               ) : (
-                <Empty>No visits matched to posts yet. Tag post links with the UTM builder (Campaigns page), using the post ID as the content value.</Empty>
+                <Empty>No visits matched to posts yet. Create each post's link on the UTM links page before posting, then attach the published post there.</Empty>
               )}
               <p className="mt-2 text-xs text-muted">
                 Visits from social links without a post-level tag still count in the totals above, but can’t be tied to a single post.
