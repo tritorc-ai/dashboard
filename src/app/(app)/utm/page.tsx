@@ -257,7 +257,14 @@ export default function UtmPage() {
                           <span title={post.caption}>{short(post.caption, 50)}</span>
                         </div>
                       ) : l.postUrl ? (
-                        <Badge tone="warn">Waiting for this post to appear in the data</Badge>
+                        <div className="space-y-1">
+                          <Badge tone="warn">Not in the data yet</Badge>
+                          <p className="max-w-64 text-xs text-muted">
+                            {l.platform === "LinkedIn"
+                              ? "LinkedIn posts appear after the next LinkedIn export is loaded. It attaches by itself then."
+                              : "It attaches by itself once the next sync picks the post up."}
+                          </p>
+                        </div>
                       ) : (
                         <div className="flex flex-col gap-1.5">
                           {cands.length > 0 && (
