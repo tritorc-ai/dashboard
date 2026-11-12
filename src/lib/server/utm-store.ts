@@ -70,7 +70,28 @@ export function createLink(input: NewLink): UtmLink {
   return link;
 }
 
-export function attachLink(id: string, patch: { postId?: string | null; postUrl?: string | null }): UtmLink {
+/** Share links that only redirect to the real post (the post id is not in them). */
+const SHORT_HOSTS = new Set(["fb.watch", "fb.me", "lnkd.in", "instagr.am"]);
+
+/** Follow a share link to the post it points to (at most 5 hops, only through known short-link hosts). */
+async function expandShortLink(url: string): Promise<string> {
+  let cur = url;
+  for (let i = 0; i < 5; i++) {
+    const host = new URL(cur).hostname.replace(/^www\./, "");
+    if (!SHORT_HOSTS.has(host)) return cur;
+    try {
+      const res = await fetch(cur, { redirect: "manual", signal: AbortSignal.timeout(8000), headers: { "user-agent": "Mozilla/5.0" } });
+      const next = res.headers.get("location");
+      if (!next) return cur;
+      cur = new URL(next, cur).toString();
+    } catch {
+      return cur;
+    }
+  }
+  return cur;
+}
+
+export async function attachLink(id: string, patch: { postId?: string | null; postUrl?: string | null }): Promise<UtmLink> {
   const list = readLinks();
   const link = list.find((l) => l.id === id);
   if (!link) throw new Error("Link not found");
@@ -85,7 +106,7 @@ export function attachLink(id: string, patch: { postId?: string | null; postUrl?
         throw new Error("Enter the full link of the published post, starting with https://");
       }
     }
-    link.postUrl = url || undefined;
+    link.postUrl = url ? await expandShortLink(url) : undefined;
   }
   writeLinks(list);
   return link;

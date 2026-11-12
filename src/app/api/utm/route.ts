@@ -24,7 +24,7 @@ export async function PATCH(request: Request) {
   try {
     const { id, postId, postUrl } = (await request.json()) as { id?: string; postId?: string | null; postUrl?: string | null };
     if (!id) throw new Error("Missing link id");
-    return Response.json(attachLink(id, { ...(postId !== undefined && { postId }), ...(postUrl !== undefined && { postUrl }) }));
+    return Response.json(await attachLink(id, { ...(postId !== undefined && { postId }), ...(postUrl !== undefined && { postUrl }) }));
   } catch (e) {
     return fail(e);
   }
