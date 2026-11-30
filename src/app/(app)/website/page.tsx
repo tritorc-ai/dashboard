@@ -169,7 +169,7 @@ export default function WebsitePage() {
         <Empty>No website traffic in this period. Import a GA4 CSV below, or widen the date range.</Empty>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+          <div className="kpis grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             <Kpi label="Social sessions" value={fmtNum(total)} change={delta(total, comparable ? sessionsOf(prev) : null)} note="organic + paid" />
             <Kpi label="From paid ads" value={fmtNum(paid)} change={delta(paid, comparable ? prevPaid : null)} note={`${fmtPct(total ? (paid / total) * 100 : null, 1)} of social sessions`} />
             <Kpi label="New users" value={fmtNum(sum(cur, (r) => r.newUsers))} change={delta(sum(cur, (r) => r.newUsers), comparable ? sum(prev, (r) => r.newUsers) : null)} />

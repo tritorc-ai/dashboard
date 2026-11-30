@@ -16,7 +16,7 @@ export function Card({
   return (
     <section
       className={cn(
-        "min-w-0 rounded-xl border border-line bg-surface p-4 shadow-[var(--shadow)] sm:p-5",
+        "min-w-0 rounded-[4px] border-2 border-ink bg-surface p-4 shadow-[var(--shadow)] sm:p-5",
         className,
       )}
     >
@@ -37,7 +37,7 @@ export function CardHeader({
   return (
     <div className="mb-3 flex items-start justify-between gap-3">
       <div>
-        <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
+        <h3 className="flex items-center gap-2 text-[15px] font-bold"><span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand" />{title}</h3>
         {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
       </div>
       {action}
@@ -57,7 +57,7 @@ export function PageHeader({
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-[25px] font-semibold">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
       </div>
       {actions && <div className="no-print flex flex-wrap gap-2">{actions}</div>}
@@ -75,11 +75,11 @@ export function Button({ className, variant = "outline", size = "md", ...props }
     <button
       {...props}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg border text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center gap-1.5 rounded-[4px] border-2 border-ink text-[13px] font-semibold shadow-[2px_2px_0_var(--ink)] transition-all hover:-translate-x-px hover:-translate-y-px hover:shadow-[3px_3px_0_var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50",
         size === "sm" ? "h-8 px-2.5" : "h-9 px-3.5",
-        variant === "primary" && "border-brand bg-brand text-white hover:opacity-90",
-        variant === "outline" && "border-line bg-surface hover:bg-surface-2",
-        variant === "ghost" && "border-transparent hover:bg-surface-2",
+        variant === "primary" && "bg-brand text-white",
+        variant === "outline" && "bg-surface",
+        variant === "ghost" && "border-transparent shadow-none hover:bg-surface-2 hover:translate-0 hover:shadow-none",
         className,
       )}
     />
@@ -94,7 +94,7 @@ export function Select({
     <select
       {...props}
       className={cn(
-        "h-9 rounded-lg border border-line bg-surface px-2.5 text-sm outline-none hover:border-muted focus-visible:border-brand",
+        "h-9 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold outline-none hover:border-brand focus-visible:border-brand",
         className,
       )}
     />
@@ -113,7 +113,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center rounded-full border border-current px-2 py-0.5 text-[11px] font-medium",
         tone === "neutral" && "bg-surface-2 text-muted",
         tone === "good" && "bg-good/12 text-good",
         tone === "bad" && "bg-bad/12 text-bad",
@@ -190,7 +190,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-lg border border-line bg-surface p-0.5">
+    <div role="group" aria-label={label} className="inline-flex overflow-hidden rounded-[4px] border-2 border-ink bg-surface shadow-[2px_2px_0_var(--ink)]">
       {options.map((o) => (
         <button
           key={o.value}
@@ -198,7 +198,7 @@ export function Segmented<T extends string>({
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+            "border-r-2 border-ink px-2.5 py-1 text-xs font-bold transition-colors last:border-r-0",
             o.value === value ? "bg-brand text-white" : "text-muted hover:text-ink",
           )}
         >
@@ -239,7 +239,7 @@ export function Drawer({
   return (
     <div className="no-print fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
       <button aria-label="Close" className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative flex h-full w-full max-w-lg flex-col border-l border-line bg-bg shadow-2xl">
+      <div className="relative flex h-full w-full max-w-lg flex-col border-l-2 border-ink bg-bg shadow-2xl">
         <div className="flex items-center justify-between border-b border-line bg-surface px-5 py-3">
           <h2 className="text-base font-semibold">{title}</h2>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close panel">

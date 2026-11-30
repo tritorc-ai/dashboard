@@ -5,32 +5,50 @@ import { CircleDot, FileUp, RefreshCw, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Empty, PageHeader, PlatformTag } from "@/components/ui";
 import { PageLoading } from "@/components/loading";
 import { useData } from "@/components/data-provider";
-import { parseCsv } from "@/lib/csv";
 import { fmtDate, fmtNum } from "@/lib/metrics";
 
+const LI_PAGES: [string, string][] = [
+  ["tritorc-main", "Tritorc (Main)"],
+  ["peru", "Tritorc Perú"],
+  ["africa", "Tritorc Africa Pipeline Solutions"],
+  ["in-action", "Tritorc in Action"],
+  ["inc", "Tritorc INC"],
+  ["precomtec", "Precomtec"],
+  ["ozat", "Ozat"],
+];
+
 const CONNECTIONS = [
-  { name: "LinkedIn Pages", detail: "Community Management API (requires LinkedIn approval). Until then, import the Page analytics export as CSV." },
+  { name: "LinkedIn Pages", detail: "Community Management API (requires LinkedIn approval). Until then, upload the Page analytics Excel export in Import LinkedIn export." },
   { name: "YouTube private analytics", detail: "Watch time, impressions and click-through rate live: YouTube Analytics API with OAuth (the channel owner or a manager approves once). Until then they come from the Studio export." },
 ];
 
 export default function SettingsPage() {
   const { ds, setTarget, hasLocalChanges, resetLocalChanges, reload, syncing } = useData();
-  const [preview, setPreview] = useState<{ name: string; header: string[]; rows: string[][]; total: number } | null>(null);
+  const [account, setAccount] = useState("tritorc-main");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [result, setResult] = useState<{ saved: { name: string; kind: string }[]; skipped: { name: string; reason: string }[] } | null>(null);
 
   if (!ds) return <PageLoading />;
 
-  const onFile = async (f: File | undefined) => {
+  const upload = async (files: FileList | null) => {
     setError("");
-    setPreview(null);
-    if (!f) return;
-    if (f.size > 10 * 1024 * 1024) return setError("File is larger than 10 MB.");
+    setResult(null);
+    if (!files?.length) return;
+    setBusy(true);
     try {
-      const rows = parseCsv(await f.text());
-      if (rows.length < 2) return setError("That file has no data rows.");
-      setPreview({ name: f.name, header: rows[0], rows: rows.slice(1, 6), total: rows.length - 1 });
+      const body = new FormData();
+      body.set("account", account);
+      Array.from(files).forEach((f) => body.append("files", f));
+      const res = await fetch("/api/import/linkedin", { method: "POST", body });
+      const json = await res.json();
+      if (!res.ok) return setError(json.error ?? "Upload failed");
+      setResult(json);
+      if (json.saved.length) await reload(true);
     } catch {
-      setError("Couldn’t read that file as CSV.");
+      setError("Upload failed. Is the dashboard running?");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -154,46 +172,32 @@ export default function SettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Import CSV" hint="Meta Business Suite and LinkedIn exports" />
-          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm hover:bg-surface-2">
-            <FileUp className="size-5 text-muted" />
-            <span className="font-medium">Choose a CSV file</span>
-            <span className="text-xs text-muted">Previewed here only — nothing is imported yet</span>
-            <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
-          </label>
-          {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}
-          {preview && (
-            <div className="mt-3">
-              <p className="text-sm">
-                <span className="font-medium">{preview.name}</span> — {fmtNum(preview.total)} rows, {preview.header.length} columns
-              </p>
-              <div className="mt-2 overflow-x-auto rounded-lg border border-line">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="bg-surface-2 text-left">
-                      {preview.header.map((h, i) => (
-                        <th key={i} className="whitespace-nowrap px-2 py-1.5 font-medium">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.rows.map((r, i) => (
-                      <tr key={i} className="border-t border-line">
-                        {preview.header.map((_, j) => (
-                          <td key={j} className="max-w-48 truncate whitespace-nowrap px-2 py-1.5">
-                            {r[j]}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="mt-2 text-xs text-muted">Column mapping to the dashboard’s fields will be added once real export files are available.</p>
-            </div>
-          )}
+          <CardHeader title="Import LinkedIn export" hint="Excel files straight from LinkedIn, no converting" />
+          <div className="space-y-3 text-sm">
+            <select value={account} onChange={(e) => setAccount(e.target.value)} className="h-9 w-full rounded-lg border border-line bg-surface px-2.5" aria-label="LinkedIn page">
+              {LI_PAGES.map(([v, n]) => (
+                <option key={v} value={v}>{n}</option>
+              ))}
+            </select>
+            <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-6 text-center hover:bg-surface-2">
+              <FileUp className="size-5 text-muted" />
+              <span className="font-medium">{busy ? "Uploading…" : "Choose the .xls files (content, followers, visitors)"}</span>
+              <span className="text-xs text-muted">Pick all three at once. Each replaces that page’s earlier file of the same kind.</span>
+              <input type="file" multiple accept=".xls,.xlsx" disabled={busy} className="sr-only" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
+            </label>
+            {error && <p role="alert" className="text-bad">{error}</p>}
+            {result && (
+              <ul className="space-y-1">
+                {result.saved.map((x) => (
+                  <li key={x.name} className="text-good">Imported {x.name} as {x.kind}</li>
+                ))}
+                {result.skipped.map((x) => (
+                  <li key={x.name} className="text-bad">Skipped {x.name}: {x.reason}</li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-muted">Facebook, Instagram, YouTube and Google Analytics already sync by themselves.</p>
+          </div>
         </Card>
 
         <Card>

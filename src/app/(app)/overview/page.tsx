@@ -91,7 +91,7 @@ export default function OverviewPage() {
         <EngagementGuide />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="kpis grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {view.kpis.map((k) => (
           <Card key={k.id} className="flex flex-col">
             <div className="text-xs font-medium uppercase tracking-wide text-muted">{k.label}</div>

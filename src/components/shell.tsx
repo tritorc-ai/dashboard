@@ -81,8 +81,9 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const q = qs.toString();
 
   return (
-    <nav aria-label="Main" className="flex flex-col gap-0.5 px-3">
-      {NAV.map(({ href, label, icon: Icon }) => {
+    <nav aria-label="Main" className="flex flex-col">
+      <div className="px-5 pb-1 pt-3 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">Dashboards</div>
+      {NAV.map(({ href, label }, i) => {
         const active = path === href;
         return (
           <Link
@@ -91,11 +92,11 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-              active ? "bg-brand-soft text-brand" : "text-muted hover:bg-surface-2 hover:text-ink",
+              "flex items-center gap-2.5 border-l-2 px-5 py-2 text-[13.5px] transition-colors",
+              active ? "border-brand bg-brand-soft font-semibold text-brand" : "border-transparent text-ink hover:bg-surface-2",
             )}
           >
-            <Icon className="size-4" />
+            <i className={cn("min-w-5 font-mono text-[11px] not-italic", active ? "text-brand" : "text-muted")}>{String(i + 1).padStart(2, "0")}</i>
             {label}
           </Link>
         );
@@ -106,9 +107,9 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
 
 function Brand() {
   return (
-    <div className="px-6 pb-5 pt-6">
+    <div className="mb-2 border-b border-line px-5 pb-4 pt-5">
       <Image src="/brand/tritorc-logo.png" alt="TRITORC" width={120} height={16} priority />
-      <p className="mt-2 text-xs text-muted">Social media analytics</p>
+      <p className="mt-2 text-xs text-muted">Social media &amp; website analytics</p>
     </div>
   );
 }
@@ -175,7 +176,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <PostDrawerProvider>
       <div className="min-h-screen lg:grid lg:grid-cols-[15rem_1fr]">
         {/* desktop sidebar */}
-        <aside className="no-print sticky top-0 hidden h-screen flex-col border-r border-line bg-surface lg:flex">
+        <aside className="no-print sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-line bg-surface lg:flex">
           <Brand />
           <Nav />
           <div className="mt-auto p-4 text-xs text-muted">
@@ -203,14 +204,14 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
 
         <div className="min-w-0">
-          <header className="no-print sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
+          <header className="no-print sticky top-0 z-30 bg-bg/95 backdrop-blur">
             <div className="flex items-center gap-3 px-4 py-3 sm:px-6">
               <Button variant="outline" size="sm" className="lg:hidden" onClick={() => setMenu(true)} aria-label="Open menu">
                 <Menu className="size-4" />
               </Button>
               <div className="min-w-0 flex-1">{!hideFilters && <FilterBar />}</div>
               <Button variant="outline" size="sm" onClick={toggle} aria-label="Toggle dark mode" title="Toggle theme">
-                {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+                {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}<span className="hidden sm:inline">Theme</span>
               </Button>
             </div>
           </header>

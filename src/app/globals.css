@@ -3,41 +3,43 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #f6f5f2;
+  --bg: #edebe3;
   --surface: #ffffff;
-  --surface-2: #f0eee9;
-  --line: #e6e3dc;
-  --text: #171717;
-  --muted: #6d6a63;
-  --brand: #d6312f;
-  --brand-soft: #fbeae9;
-  --good: #1f8a54;
-  --bad: #c2362f;
+  --surface-2: #e2dfd3;
+  --line: #cfcbbc;
+  --text: #1a1d23;
+  --ink: #111111;
+  --muted: #666b74;
+  --brand: #d42426;
+  --brand-soft: #f6dedc;
+  --good: #2e7d4f;
+  --bad: #b3261e;
   --warn: #b7791f;
   --c-linkedin: #2f6fb0;
   --c-instagram: #c13a8c;
   --c-facebook: #d99a2b;
   --c-youtube: #7a5cc2;
-  --shadow: 0 1px 2px rgba(23, 23, 23, 0.05), 0 1px 3px rgba(23, 23, 23, 0.04);
+  --shadow: 4px 4px 0 var(--ink);
 }
 
 .dark {
-  --bg: #0e0f11;
-  --surface: #17181b;
-  --surface-2: #202226;
-  --line: #2b2d33;
-  --text: #ecebe8;
-  --muted: #9b9a95;
-  --brand: #ef5350;
-  --brand-soft: #3a1d1e;
-  --good: #4cc38a;
-  --bad: #f0746c;
-  --warn: #e0a84a;
+  --bg: #0f1216;
+  --surface: #1c212a;
+  --surface-2: #262d38;
+  --line: #343b47;
+  --text: #e9e7e0;
+  --ink: #e9e7e0;
+  --muted: #9098a3;
+  --brand: #ee5557;
+  --brand-soft: #3a1f22;
+  --good: #5fc48a;
+  --bad: #e5847a;
+  --warn: #e3b274;
   --c-linkedin: #5b9bd8;
   --c-instagram: #e266b0;
   --c-facebook: #eab14d;
   --c-youtube: #a58cf0;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow: 4px 4px 0 var(--ink);
 }
 
 @theme inline {
@@ -52,7 +54,8 @@
   --color-good: var(--good);
   --color-bad: var(--bad);
   --color-warn: var(--warn);
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: Georgia, "Times New Roman", serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
@@ -66,9 +69,49 @@ html.dark {
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 15px;
   -webkit-font-smoothing: antialiased;
 }
+
+h1,
+h2,
+h3 {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+/* neo-brutalist KPI tiles: flat colour, 2px ink border, hard offset shadow (same look as the SEO dashboard) */
+.kpis > section {
+  background: var(--nb, #fff);
+  color: #111;
+  border: 2px solid #111;
+  border-radius: 4px;
+  box-shadow: 5px 5px 0 var(--ink);
+  padding: 18px 22px;
+  min-height: 138px;
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+.kpis > section:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 7px 7px 0 var(--ink);
+}
+.kpis > section:nth-child(6n + 1) { --nb: #ffe27a; }
+.kpis > section:nth-child(6n + 2) { --nb: #ff9ec4; }
+.kpis > section:nth-child(6n + 3) { --nb: #8fe5b0; }
+.kpis > section:nth-child(6n + 4) { --nb: #9ed3ff; }
+.kpis > section:nth-child(6n + 5) { --nb: #ffb98a; }
+.kpis > section:nth-child(6n + 6) { --nb: #c9b5ff; }
+.kpis > section .text-muted { color: #222 !important; font-weight: 600; }
+.kpis > section .text-good { color: #0b5e2e !important; font-weight: 800; }
+.kpis > section .text-bad { color: #9e1208 !important; font-weight: 800; }
+.kpis > section .tabular.text-2xl {
+  font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+  font-size: 40px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.kpis > section .uppercase { color: #111 !important; font-weight: 800; letter-spacing: 0.08em; }
 
 .recharts-text,
 .recharts-cartesian-axis-tick-value {
