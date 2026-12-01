@@ -163,3 +163,8 @@ Today the browser calls `/api/dataset`, which fetches live data on demand (10-mi
 - `.env.local` and `data/` are git-ignored. Do not commit, print, or share tokens or exported business data.
 - Do not log in to, or change anything on, the company's Meta accounts beyond reading analytics.
 - This repo is public: nothing sensitive goes in code, comments, README or commit messages.
+
+## Shared database (MongoDB) and hosting
+- Set `MONGODB_URI` (and optionally `MONGODB_DB`, default `tritorc_social`) and the dashboard stores the UTM links and the team's tags, notes, campaigns, targets, planned posts and imported GA4 rows in MongoDB (collection `app_state`), so everyone sees the same data. Without it, it behaves as before (files in `data/`, browser localStorage).
+- `deploy/setup-server.sh` deploys it on the TRITORC Lightsail server next to the SEO dashboard (systemd service `tritorc-social` on port 3100, nginx with the same login, certbot for HTTPS).
+- The platform exports in `data/` are git-ignored, so a fresh server shows sample data until they are copied to `/opt/tritorc-social/data/`.

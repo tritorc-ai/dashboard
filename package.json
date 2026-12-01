@@ -12,6 +12,7 @@
     "@tanstack/react-table": "^8.21.3",
     "clsx": "^2.1.1",
     "lucide-react": "^1.68.0",
+    "mongodb": "^7.9.1",
     "next": "16.4.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",

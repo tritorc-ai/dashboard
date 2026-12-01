@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -61,6 +62,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [webOverride, setWebOverride] = useState<WebRow[] | null>(null);
   const [webPersisted, setWebPersisted] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  // true when the shared MongoDB is connected: changes are then saved there so the whole team sees them
+  const shared = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const putShared = useCallback((body: Record<string, unknown>) => {
+    if (!shared.current) return;
+    void fetch("/api/state", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+  }, []);
 
   const reload = useCallback(async (force = false) => {
     setSyncing(true);
@@ -73,7 +81,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    loadDataset().then((d) => {
+    const sharedState = fetch("/api/state", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { configured: false }))
+      .catch(() => ({ configured: false }));
+    Promise.all([loadDataset(), sharedState]).then(([d, st]) => {
       if (!alive) return;
       let saved: Overlay = EMPTY;
       try {
@@ -87,6 +98,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (rawWeb) setWebOverride(JSON.parse(rawWeb));
       } catch {
         /* ignore */
+      }
+      if (st && st.configured) {
+        shared.current = true;
+        // the shared copy wins; if it is still empty, this browser's saved changes become the shared copy
+        if (st.overlay) saved = { ...EMPTY, ...st.overlay };
+        if (Array.isArray(st.web)) setWebOverride(st.web);
       }
       setOverlay(saved);
       setBase(d);
@@ -113,7 +130,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     } catch {
       /* ignore */
     }
-  }, [overlay, ready]);
+    if (shared.current) {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => putShared({ overlay }), 600);
+    }
+  }, [overlay, ready, putShared]);
 
   const ds = useMemo<Dataset | null>(() => {
     if (!base) return null;
@@ -173,6 +194,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const kept = webOverride ? webOverride.filter((r) => r.date < from || r.date > to) : [];
       const next = [...kept, ...rows];
       setWebOverride(next);
+      putShared({ web: next });
       try {
         localStorage.setItem(WEB_KEY, JSON.stringify(next));
         setWebPersisted(true);
@@ -180,18 +202,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setWebPersisted(false); // works for this session, lost on reload
       }
     },
-    [webOverride],
+    [webOverride, putShared],
   );
 
   const clearWebImport = useCallback(() => {
     setWebOverride(null);
+    putShared({ web: null });
     setWebPersisted(true);
     try {
       localStorage.removeItem(WEB_KEY);
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [putShared]);
 
   const hasLocalChanges =
     Object.keys(overlay.edits).length +

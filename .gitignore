@@ -48,3 +48,6 @@ next-env.d.ts
 
 # shareable offline snapshot (contains business data)
 /snapshot/
+
+# local run log, env
+run.log

@@ -65,7 +65,7 @@ export async function buildDataset(opts: { force?: boolean } = {}): Promise<Data
   const syncTimes = [yt.data?.syncedAt, meta.data?.syncedAt].filter((x): x is string => !!x).sort();
   if (syncTimes.length) base.updatedAt = syncTimes[syncTimes.length - 1];
   base.live = live;
-  base.utmLinks = readLinks();
+  base.utmLinks = await readLinks().catch(() => []);
   return base;
 }
 

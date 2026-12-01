@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PLATFORMS, type Platform, type UtmLink } from "../types";
 import { buildTaggedUrl, slugify } from "../utm";
+import { mongoConfigured, readState, writeState } from "./mongo";
 
 /**
  * Tagged links created on the UTM links page. Stored in data/utm-links.json for now (next to the exports);
@@ -9,7 +10,11 @@ import { buildTaggedUrl, slugify } from "../utm";
  */
 const FILE = path.join(process.cwd(), "data", "utm-links.json");
 
-export function readLinks(): UtmLink[] {
+export async function readLinks(): Promise<UtmLink[]> {
+  if (mongoConfigured()) {
+    const list = await readState<UtmLink[]>("utm_links");
+    return Array.isArray(list) ? list : [];
+  }
   try {
     const list = JSON.parse(fs.readFileSync(FILE, "utf8")) as UtmLink[];
     return Array.isArray(list) ? list : [];
@@ -18,7 +23,8 @@ export function readLinks(): UtmLink[] {
   }
 }
 
-function writeLinks(list: UtmLink[]) {
+async function writeLinks(list: UtmLink[]) {
+  if (mongoConfigured()) return writeState("utm_links", list);
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
   const tmp = `${FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(list, null, 2), "utf8");
@@ -40,7 +46,7 @@ export interface NewLink {
   label: string;
 }
 
-export function createLink(input: NewLink): UtmLink {
+export async function createLink(input: NewLink): Promise<UtmLink> {
   if (!PLATFORMS.includes(input.platform as Platform)) throw new Error("Choose a platform");
   const label = String(input.label ?? "").trim().slice(0, 120);
   if (!label) throw new Error("Add a short name for the post");
@@ -55,7 +61,7 @@ export function createLink(input: NewLink): UtmLink {
     throw new Error("Enter the full page link, starting with https://");
   }
   const campaign = slugify(String(input.campaign ?? ""));
-  const list = readLinks();
+  const list = await readLinks();
   const id = newId(new Set(list.map((l) => l.id)));
   const link: UtmLink = {
     id,
@@ -66,7 +72,7 @@ export function createLink(input: NewLink): UtmLink {
     label,
     taggedUrl: buildTaggedUrl(pageUrl, input.platform as Platform, campaign, id),
   };
-  writeLinks([link, ...list]);
+  await writeLinks([link, ...list]);
   return link;
 }
 
@@ -92,7 +98,7 @@ async function expandShortLink(url: string): Promise<string> {
 }
 
 export async function attachLink(id: string, patch: { postId?: string | null; postUrl?: string | null }): Promise<UtmLink> {
-  const list = readLinks();
+  const list = await readLinks();
   const link = list.find((l) => l.id === id);
   if (!link) throw new Error("Link not found");
   if ("postId" in patch) link.postId = patch.postId || undefined;
@@ -108,14 +114,14 @@ export async function attachLink(id: string, patch: { postId?: string | null; po
     }
     link.postUrl = url ? await expandShortLink(url) : undefined;
   }
-  writeLinks(list);
+  await writeLinks(list);
   return link;
 }
 
-export function deleteLink(id: string): boolean {
-  const list = readLinks();
+export async function deleteLink(id: string): Promise<boolean> {
+  const list = await readLinks();
   const next = list.filter((l) => l.id !== id);
   if (next.length === list.length) return false;
-  writeLinks(next);
+  await writeLinks(next);
   return true;
 }

@@ -7,13 +7,13 @@ const fail = (e: unknown, status = 400) =>
 
 export async function GET() {
   await connection();
-  return Response.json(readLinks(), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await readLinks(), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
   await connection();
   try {
-    return Response.json(createLink(await request.json()), { status: 201 });
+    return Response.json(await createLink(await request.json()), { status: 201 });
   } catch (e) {
     return fail(e);
   }
@@ -34,5 +34,5 @@ export async function DELETE(request: Request) {
   await connection();
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return fail(new Error("Missing link id"));
-  return deleteLink(id) ? Response.json({ ok: true }) : fail(new Error("Link not found"), 404);
+  return (await deleteLink(id)) ? Response.json({ ok: true }) : fail(new Error("Link not found"), 404);
 }
