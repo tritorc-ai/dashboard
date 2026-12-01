@@ -12,6 +12,13 @@ API_ENV=/etc/tritorc/api.env
 ENV_FILE=/etc/tritorc/social.env
 REPO=https://github.com/tritorc-ai/dashboard.git
 
+# 0. The server has 1 GB of RAM; the Next.js build needs more, so add a 2 GB swap file once (kept across reboots)
+if [ "$(swapon --show --noheadings | wc -l)" -eq 0 ]; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+free -m | sed -n 1,3p
+
 # 1. Node 20+ (Next.js 16 needs it)
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
@@ -41,7 +48,7 @@ get() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2- || true; }
 chown root:"$USER_" "$ENV_FILE"; chmod 640 "$ENV_FILE"
 
 # 4. build
-sudo -u "$USER_" bash -c "cd $APP && npm ci --no-audit --no-fund && npm run build"
+sudo -u "$USER_" bash -c "cd $APP && npm ci --no-audit --no-fund && NODE_OPTIONS=--max-old-space-size=1536 npm run build"
 
 # 5. service
 cat > /etc/systemd/system/tritorc-social.service <<UNIT
