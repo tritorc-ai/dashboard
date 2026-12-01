@@ -72,6 +72,8 @@ systemctl enable tritorc-social
 systemctl restart tritorc-social
 
 # 6. nginx: same password file as the SEO dashboard
+# only on first install: later runs must not overwrite the HTTPS settings certbot added
+if [ ! -f /etc/nginx/sites-available/tritorc-social ]; then
 cat > /etc/nginx/sites-available/tritorc-social <<NGINX
 server {
   listen 80;
@@ -88,6 +90,7 @@ server {
   }
 }
 NGINX
+fi
 ln -sf /etc/nginx/sites-available/tritorc-social /etc/nginx/sites-enabled/tritorc-social
 nginx -t && systemctl reload nginx
 
