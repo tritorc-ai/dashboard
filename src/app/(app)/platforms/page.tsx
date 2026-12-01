@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Card, CardHeader, BarList, Empty, PageHeader, PlatformTag } from "@/components/ui";
-import { ColumnChart, TrendChart } from "@/components/charts";
+import { ColumnChart, RangeTrendChart } from "@/components/charts";
 import { PageLoading } from "@/components/loading";
 import { EngagementGuide } from "@/components/engagement-guide";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -20,6 +20,7 @@ import {
   postsInBucket,
   sum,
   sumOrNull,
+  startOfDay,
   timeBuckets,
 } from "@/lib/metrics";
 import { PLATFORM_COLOR } from "@/lib/filters";
@@ -57,21 +58,17 @@ export default function PlatformsPage() {
 
     const platforms = PLATFORMS.filter((p) => rows.some((r) => r.account.platform === p));
     const buckets = timeBuckets(range.from, range.to);
-    const growth = buckets.map((b) => {
-      const row: Record<string, string | number | null> = { label: b.label };
-      for (const p of platforms) {
-        const ids = d.accountIds.filter((id) => ds.accounts.find((a) => a.id === id)?.platform === p);
-        row[p] = followersOn(fi, ids, b.end > range.to ? range.to : b.end);
-      }
-      return row;
-    });
-    const perf = buckets.map((b) => {
-      const row: Record<string, string | number | null> = { label: b.label };
-      for (const p of platforms) {
-        row[p] = avg(postsInBucket(current, b).filter((x) => x.platform === p), engagementRate);
-      }
-      return row;
-    });
+    const chart = {
+      from: range.from,
+      to: range.to,
+      max: d.today,
+      min: ds.posts.length ? startOfDay(new Date(ds.posts[0].publishedAt)) : range.from,
+      matching: d.matching,
+      fi,
+      platformIds: Object.fromEntries(
+        platforms.map((p) => [p, d.accountIds.filter((id) => ds.accounts.find((a) => a.id === id)?.platform === p)]),
+      ) as Record<string, string[]>,
+    };
     const byPlatform = [...groupBy(current, (p) => p.platform)].map(([label, ps]) => ({
       label,
       er: avg(ps, engagementRate),
@@ -79,7 +76,7 @@ export default function PlatformsPage() {
       reach: avg(ps, (p) => p.reach),
     }));
     const cadence = buckets.map((b) => ({ label: b.label, posts: postsInBucket(current, b).length }));
-    return { rows, platforms, growth, perf, byPlatform, cadence };
+    return { rows, platforms, chart, byPlatform, cadence };
   }, [ds, d]);
 
   if (!ds || !d || !view) return <PageLoading />;
@@ -146,18 +143,40 @@ export default function PlatformsPage() {
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader title="Follower growth" hint="Total followers by platform" />
-          <TrendChart
-            data={view.growth}
+          <RangeTrendChart
+            initialFrom={view.chart.from}
+            initialTo={view.chart.to}
+            min={view.chart.min}
+            max={view.chart.max}
             series={view.platforms.map((p) => ({ key: p, label: p, color: PLATFORM_COLOR[p] }))}
             format={fmtCompact}
+            height={260}
+            build={(bs, rg) =>
+              bs.map((b) => {
+                const row: Record<string, string | number | null> = {};
+                for (const p of view.platforms) row[p] = followersOn(view.chart.fi, view.chart.platformIds[p], b.end > rg.to ? rg.to : b.end);
+                return row;
+              })
+            }
           />
         </Card>
         <Card>
           <CardHeader title="Engagement rate trend" hint="Average per post, by platform" />
-          <TrendChart
-            data={view.perf}
+          <RangeTrendChart
+            initialFrom={view.chart.from}
+            initialTo={view.chart.to}
+            min={view.chart.min}
+            max={view.chart.max}
             series={view.platforms.map((p) => ({ key: p, label: p, color: PLATFORM_COLOR[p] }))}
             format={(n) => `${n.toFixed(1)}%`}
+            height={260}
+            build={(bs) =>
+              bs.map((b) => {
+                const row: Record<string, string | number | null> = {};
+                for (const p of view.platforms) row[p] = avg(postsInBucket(view.chart.matching, b).filter((x) => x.platform === p), engagementRate);
+                return row;
+              })
+            }
           />
         </Card>
         <Card>

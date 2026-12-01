@@ -198,7 +198,7 @@ export function Segmented<T extends string>({
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+            "rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
             o.value === value ? "bg-brand text-white shadow-sm" : "text-muted hover:bg-surface hover:text-ink",
           )}
         >

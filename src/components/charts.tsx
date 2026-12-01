@@ -18,9 +18,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useState } from "react";
 import { cn } from "@/lib/cn";
-import { fmtCompact } from "@/lib/metrics";
-import { Empty } from "@/components/ui";
+import { addDays, autoGran, bucketsBy, fmtCompact, ymd, type Bucket, type Gran } from "@/lib/metrics";
+import { Empty, Segmented } from "@/components/ui";
 
 export interface Series {
   key: string;
@@ -47,15 +48,15 @@ function TooltipBox({
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-lg">
-      <div className="mb-1 font-medium">{label}</div>
+    <div className="min-w-48 rounded-2xl border border-line bg-surface px-4 py-3 text-[13px] shadow-[0_12px_32px_rgba(16,24,40,0.18)]">
+      <div className="mb-2 border-b border-line pb-2 text-sm font-bold">{label}</div>
       {payload.map((p) => (
-        <div key={p.name} className="flex items-center justify-between gap-4">
-          <span className="inline-flex items-center gap-1.5 text-muted">
-            <span className="size-2 rounded-full" style={{ background: p.color }} />
+        <div key={p.name} className="flex items-center justify-between gap-6 py-0.5">
+          <span className="inline-flex items-center gap-2">
+            <span className="size-2.5 rounded-full" style={{ background: p.color }} />
             {p.name}
           </span>
-          <span className="tabular font-medium">{p.value == null ? "N/A" : format(p.value)}</span>
+          <span className="tabular text-sm font-bold">{p.value == null ? "N/A" : format(p.value)}</span>
         </div>
       ))}
     </div>
@@ -68,12 +69,14 @@ export function TrendChart({
   format = fmtCompact,
   height = 240,
   area,
+  hideLegend,
 }: {
   data: Record<string, string | number | null>[];
   series: Series[];
   format?: (n: number) => string;
   height?: number;
   area?: boolean;
+  hideLegend?: boolean;
 }) {
   if (!data.length) return <Empty>No data for this selection</Empty>;
   const common = (
@@ -81,8 +84,8 @@ export function TrendChart({
       <CartesianGrid vertical={false} stroke="var(--line)" />
       <XAxis dataKey="label" {...axisProps} minTickGap={24} />
       <YAxis {...axisProps} width={44} tickFormatter={(v) => format(v)} />
-      <Tooltip content={<TooltipBox format={format} />} cursor={{ stroke: "var(--line)" }} />
-      {series.length > 1 && <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />}
+      <Tooltip content={<TooltipBox format={format} />} cursor={{ stroke: "var(--brand)", strokeDasharray: "3 3" }} />
+      {!hideLegend && series.length > 1 && <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />}
     </>
   );
   return (
@@ -111,12 +114,13 @@ export function TrendChart({
             {series.map((s) => (
               <Line
                 key={s.key}
-                type="monotone"
+                type="linear"
                 dataKey={s.key}
                 name={s.label}
                 stroke={s.color}
                 strokeWidth={2}
                 dot={false}
+                activeDot={{ r: 4 }}
                 connectNulls
               />
             ))}
@@ -308,6 +312,103 @@ export function Heatmap({
         </tbody>
       </table>
       <p className="mt-2 text-xs text-muted">Darker = higher. Based on posts in the selected period; hover for the post count.</p>
+    </div>
+  );
+}
+
+const PRESETS: { id: string; label: string; days: number }[] = [
+  { id: "7D", label: "7D", days: 7 },
+  { id: "30D", label: "30D", days: 30 },
+  { id: "90D", label: "90D", days: 90 },
+  { id: "6M", label: "6M", days: 182 },
+  { id: "1Y", label: "1Y", days: 365 },
+  { id: "All", label: "All", days: 0 },
+];
+const GRANS: { value: Gran; label: string }[] = [
+  { value: "day", label: "Day" },
+  { value: "week", label: "Week" },
+  { value: "month", label: "Month" },
+  { value: "quarter", label: "Quarter" },
+  { value: "year", label: "Year" },
+];
+const dateInput =
+  "h-9 rounded-full border border-line bg-surface px-3 text-[13px] font-medium outline-none hover:border-brand focus-visible:border-brand";
+
+/**
+ * Time-series chart with its own range presets, From / To dates and Day…Year buckets (same controls as the SEO dashboard).
+ * `build` turns the chosen buckets into rows (one key per series); the label of each row is set here.
+ */
+export function RangeTrendChart({
+  build,
+  series,
+  format = fmtCompact,
+  initialFrom,
+  initialTo,
+  min,
+  max,
+  height = 300,
+}: {
+  build: (buckets: Bucket[], range: { from: Date; to: Date }) => Record<string, string | number | null>[];
+  series: Series[];
+  format?: (n: number) => string;
+  initialFrom: Date;
+  initialTo: Date;
+  min: Date;
+  max: Date;
+  height?: number;
+}) {
+  const [from, setFrom] = useState(ymd(initialFrom));
+  const [to, setTo] = useState(ymd(initialTo));
+  const [gran, setGran] = useState<Gran>(autoGran(initialFrom, initialTo));
+
+  const maxS = ymd(max);
+  const presetFrom = (days: number) => ymd(days ? addDays(max, -(days - 1)) : min);
+  const active = PRESETS.find((p) => to === maxS && from === presetFrom(p.days))?.id ?? "";
+  const pick = (id: string) => {
+    const p = PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    const f = presetFrom(p.days);
+    setFrom(f);
+    setTo(maxS);
+    setGran(autoGran(new Date(f + "T00:00:00Z"), max));
+  };
+
+  const f = new Date(from + "T00:00:00Z");
+  const t = new Date(to + "T00:00:00Z");
+  const valid = !Number.isNaN(f.getTime()) && !Number.isNaN(t.getTime()) && f <= t;
+  const buckets = valid ? bucketsBy(f, t, gran) : [];
+  const rows = buckets.length ? build(buckets, { from: f, to: t }).map((r, i) => ({ ...r, label: buckets[i].label })) : [];
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Segmented
+          label="Range"
+          value={active}
+          onChange={pick}
+          options={PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+        />
+        <label className="inline-flex items-center gap-1.5 text-xs text-muted">
+          From
+          <input type="date" className={dateInput} value={from} min={ymd(min)} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+        </label>
+        <label className="inline-flex items-center gap-1.5 text-xs text-muted">
+          To
+          <input type="date" className={dateInput} value={to} min={from} max={maxS} onChange={(e) => e.target.value && setTo(e.target.value)} />
+        </label>
+        <Segmented label="Group by" value={gran} onChange={(v) => setGran(v as Gran)} options={GRANS} />
+      </div>
+      <TrendChart data={rows} series={series} format={format} height={height} hideLegend />
+      {series.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+          {series.map((s) => (
+            <span key={s.key} className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full" style={{ background: s.color }} />
+              {s.label}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

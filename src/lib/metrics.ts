@@ -166,6 +166,47 @@ export function timeBuckets(from: Date, to: Date): Bucket[] {
   return out;
 }
 
+export type Gran = "day" | "week" | "month" | "quarter" | "year";
+
+/** The bucket size timeBuckets() picks on its own for a range. */
+export function autoGran(from: Date, to: Date): Gran {
+  const days = Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
+  return days <= 45 ? "day" : days <= 150 ? "week" : "month";
+}
+
+/** Chart label for a bucket starting on `d`, e.g. 01-11-2026 (day / week) or Nov 2026 (month). */
+export function bucketLabel(d: Date, gran: Gran): string {
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  if (gran === "day" || gran === "week") return `${dd}-${mm}-${d.getUTCFullYear()}`;
+  if (gran === "month") return d.toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+  if (gran === "quarter") return `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`;
+  return String(d.getUTCFullYear());
+}
+
+/** Buckets of a chosen size (day, week from Monday, month, quarter, year) covering from..to. */
+export function bucketsBy(from: Date, to: Date, gran: Gran): Bucket[] {
+  const out: Bucket[] = [];
+  const push = (start: Date, next: Date) =>
+    out.push({ key: ymd(start), label: bucketLabel(start, gran), start, end: new Date(next.getTime() - 1) });
+  if (gran === "day") {
+    for (let d = new Date(from); d <= to; d = addDays(d, 1)) push(d, addDays(d, 1));
+  } else if (gran === "week") {
+    const dow = (from.getUTCDay() + 6) % 7;
+    for (let d = addDays(from, -dow); d <= to; d = addDays(d, 7)) push(d, addDays(d, 7));
+  } else if (gran === "month") {
+    for (let d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1)); d <= to; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)))
+      push(d, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)));
+  } else if (gran === "quarter") {
+    for (let d = new Date(Date.UTC(from.getUTCFullYear(), Math.floor(from.getUTCMonth() / 3) * 3, 1)); d <= to; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 3, 1)))
+      push(d, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 3, 1)));
+  } else {
+    for (let d = new Date(Date.UTC(from.getUTCFullYear(), 0, 1)); d <= to; d = new Date(Date.UTC(d.getUTCFullYear() + 1, 0, 1)))
+      push(d, new Date(Date.UTC(d.getUTCFullYear() + 1, 0, 1)));
+  }
+  return out;
+}
+
 export function postsInBucket(posts: Post[], b: Bucket) {
   const s = b.start.getTime();
   const e = b.end.getTime();

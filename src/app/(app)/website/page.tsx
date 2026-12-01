@@ -3,14 +3,14 @@
 import { useMemo, useRef, useState } from "react";
 import { Download, FileUp, Trash2 } from "lucide-react";
 import { Badge, BarList, Button, Card, CardHeader, Delta, Empty, PageHeader, PlatformTag } from "@/components/ui";
-import { TrendChart } from "@/components/charts";
+import { RangeTrendChart } from "@/components/charts";
 import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useData } from "@/components/data-provider";
 import { useDashboard } from "@/lib/use-dashboard";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { parseGaCsv, type GaParseResult } from "@/lib/import/ga";
-import { delta, fmtCompact, fmtDate, fmtNum, fmtPct, groupBy, sum, timeBuckets, ymd } from "@/lib/metrics";
+import { delta, fmtCompact, fmtDate, fmtNum, fmtPct, groupBy, sum, ymd } from "@/lib/metrics";
 import { CHANNELS, classifyChannel, GA_COLUMNS, GA_TEMPLATE_ROWS, isPaidSocial, isSocial, rowPlatform } from "@/lib/web";
 import { PLATFORM_COLOR } from "@/lib/filters";
 import { resolveLinkPosts } from "@/lib/utm";
@@ -53,13 +53,14 @@ export default function WebsitePage() {
     const prev = filters.days ? scoped.filter((r) => inRange(r, prevFrom, prevTo)) : [];
     const social = cur;
 
-    const buckets = timeBuckets(from, to);
-    const trend = buckets.map((b) => {
-      const a = ymd(b.start);
-      const z = ymd(b.end);
-      const rows = cur.filter((r) => r.date >= a && r.date <= z);
-      return { label: b.label, Organic: sessionsOf(rows.filter((r) => !isPaidSocial(r))), Paid: sessionsOf(rows.filter(isPaidSocial)) };
-    });
+    const dates = scoped.map((r) => r.date).sort();
+    const chart = {
+      from,
+      to,
+      min: dates.length ? new Date(dates[0] + "T00:00:00Z") : from,
+      max: dates.length && dates[dates.length - 1] > ymd(to) ? new Date(dates[dates.length - 1] + "T00:00:00Z") : to,
+      scoped,
+    };
 
     const byChannel = CHANNELS.filter((c) => c === "Social" || c === "Paid social").map((c) => {
       const rows = cur.filter((r) => classifyChannel(r) === c);
@@ -96,7 +97,7 @@ export default function WebsitePage() {
 
     // an export without the landing page column reports every row as "/"
     const hasLanding = cur.some((r) => r.landingPage !== "/");
-    return { cur, prev, social, trend, byChannel, byPlatform, matched, taggedSessions, matchedSessions, pages, campaigns, hasLanding };
+    return { cur, prev, social, chart, byChannel, byPlatform, matched, taggedSessions, matchedSessions, pages, campaigns, hasLanding };
   }, [ds, d, filters.platform, filters.days]);
 
   if (!ds || !d || !view) return <PageLoading />;
@@ -181,13 +182,23 @@ export default function WebsitePage() {
           <div className="mt-4 grid gap-4 xl:grid-cols-3">
             <Card className="xl:col-span-2">
               <CardHeader title="Social sessions over time" hint="Organic posts vs paid ads" />
-              <TrendChart
-                data={view.trend}
+              <RangeTrendChart
+                initialFrom={view.chart.from}
+                initialTo={view.chart.to}
+                min={view.chart.min}
+                max={view.chart.max}
                 series={[
-                  { key: "Organic", label: "Organic social", color: "var(--brand)" },
-                  { key: "Paid", label: "Paid social", color: "var(--muted)" },
+                  { key: "Organic", label: "Organic social", color: "#2563eb" },
+                  { key: "Paid", label: "Paid social", color: "#7653ed" },
                 ]}
-                area
+                build={(bs) =>
+                  bs.map((b) => {
+                    const a = ymd(b.start);
+                    const z = ymd(b.end);
+                    const rows = view.chart.scoped.filter((r) => r.date >= a && r.date <= z);
+                    return { Organic: sessionsOf(rows.filter((r) => !isPaidSocial(r))), Paid: sessionsOf(rows.filter(isPaidSocial)) };
+                  })
+                }
               />
             </Card>
             <Card>

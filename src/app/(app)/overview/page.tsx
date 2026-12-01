@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, CardHeader, Delta, Empty, PageHeader, PlatformTag } from "@/components/ui";
-import { Donut, Sparkline, TrendChart } from "@/components/charts";
+import { Donut, RangeTrendChart, Sparkline } from "@/components/charts";
 import { PageLoading } from "@/components/loading";
 import { EngagementGuide } from "@/components/engagement-guide";
 import { usePostDrawer } from "@/components/post-drawer";
@@ -20,7 +20,7 @@ import {
   fmtPct,
   postsInBucket,
   sum,
-  timeBuckets,
+  startOfDay,
 } from "@/lib/metrics";
 import { PLATFORM_COLOR } from "@/lib/filters";
 import { PLATFORMS } from "@/lib/types";
@@ -33,14 +33,16 @@ export default function OverviewPage() {
   const view = useMemo(() => {
     if (!ds || !d) return null;
     const kpis = buildKpis(d);
-    const buckets = timeBuckets(d.range.from, d.range.to);
     const platforms = PLATFORMS.filter((p) => d.inPeriod.some((x) => x.platform === p && engagements(x) > 0));
-    const trend = buckets.map((b) => {
-      const ps = postsInBucket(d.inPeriod, b);
-      const row: Record<string, string | number | null> = { label: b.label };
-      for (const p of platforms) row[p] = sum(ps.filter((x) => x.platform === p), engagements);
-      return row;
-    });
+    const chartPlatforms = PLATFORMS.filter((p) => d.matching.some((x) => x.platform === p && engagements(x) > 0));
+    const chart = {
+      from: d.range.from,
+      to: d.range.to,
+      max: d.today,
+      min: ds.posts.length ? startOfDay(new Date(ds.posts[0].publishedAt)) : d.range.from,
+      platforms: chartPlatforms,
+      matching: d.matching,
+    };
     const split = platforms
       .map((p) => ({
       name: p,
@@ -66,7 +68,7 @@ export default function OverviewPage() {
     return {
       kpis,
       platforms,
-      trend,
+      chart,
       split,
       top,
       targets,
@@ -108,10 +110,20 @@ export default function OverviewPage() {
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader title="Engagements over time" hint="Likes, comments, shares and saves, by platform" />
-          <TrendChart
-            data={view.trend}
-            series={view.platforms.map((p) => ({ key: p, label: p, color: PLATFORM_COLOR[p] }))}
-            area
+          <RangeTrendChart
+            initialFrom={view.chart.from}
+            initialTo={view.chart.to}
+            min={view.chart.min}
+            max={view.chart.max}
+            series={view.chart.platforms.map((p) => ({ key: p, label: p, color: PLATFORM_COLOR[p] }))}
+            build={(bs) =>
+              bs.map((b) => {
+                const ps = postsInBucket(view.chart.matching, b);
+                const row: Record<string, string | number | null> = {};
+                for (const p of view.chart.platforms) row[p] = sum(ps.filter((x) => x.platform === p), engagements);
+                return row;
+              })
+            }
           />
         </Card>
         <Card>
