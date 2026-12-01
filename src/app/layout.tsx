@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Source_Sans_3 } from "next/font/google";
+import { Inter } from "next/font/google";
 import { DataProvider } from "@/components/data-provider";
 import "./globals.css";
 
-// Source Sans (the current name of Source Sans Pro) for all text
-const source = Source_Sans_3({
-  variable: "--font-source",
+// Inter for all text (same as the TRITORC Lead Desk)
+const source = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
 });

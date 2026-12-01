@@ -92,8 +92,8 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 border-l-2 px-5 py-2 text-[13.5px] transition-colors",
-              active ? "border-brand bg-brand-soft font-semibold text-brand" : "border-transparent text-ink hover:bg-surface-2",
+              "mx-3 my-0.5 flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] transition-colors",
+              active ? "bg-brand-soft font-semibold text-brand" : "text-ink hover:bg-surface-2",
             )}
           >
             <i className={cn("min-w-5 font-mono text-[11px] not-italic", active ? "text-brand" : "text-muted")}>{String(i + 1).padStart(2, "0")}</i>

@@ -16,7 +16,7 @@ export function Card({
   return (
     <section
       className={cn(
-        "min-w-0 rounded-[4px] border-2 border-ink bg-surface p-4 shadow-[var(--shadow)] sm:p-5",
+        "min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow)] sm:p-5",
         className,
       )}
     >
@@ -75,11 +75,11 @@ export function Button({ className, variant = "outline", size = "md", ...props }
     <button
       {...props}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-[4px] border-2 border-ink text-[13px] font-semibold shadow-[2px_2px_0_var(--ink)] transition-all hover:-translate-x-px hover:-translate-y-px hover:shadow-[3px_3px_0_var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center gap-1.5 rounded-full border border-line text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50",
         size === "sm" ? "h-8 px-2.5" : "h-9 px-3.5",
-        variant === "primary" && "bg-brand text-white",
-        variant === "outline" && "bg-surface",
-        variant === "ghost" && "border-transparent shadow-none hover:bg-surface-2 hover:translate-0 hover:shadow-none",
+        variant === "primary" && "border-brand bg-brand text-white hover:brightness-110",
+        variant === "outline" && "bg-surface hover:border-brand hover:bg-brand-soft hover:text-brand",
+        variant === "ghost" && "border-transparent hover:bg-surface-2",
         className,
       )}
     />
@@ -94,7 +94,7 @@ export function Select({
     <select
       {...props}
       className={cn(
-        "h-9 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold outline-none hover:border-brand focus-visible:border-brand",
+        "h-9 rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium outline-none hover:border-brand focus-visible:border-brand",
         className,
       )}
     />
@@ -190,7 +190,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex overflow-hidden rounded-[4px] border-2 border-ink bg-surface shadow-[2px_2px_0_var(--ink)]">
+    <div role="group" aria-label={label} className="inline-flex gap-0.5 rounded-full border border-line bg-surface-2 p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -198,8 +198,8 @@ export function Segmented<T extends string>({
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "border-r-2 border-ink px-2.5 py-1 text-xs font-bold transition-colors last:border-r-0",
-            o.value === value ? "bg-brand text-white" : "text-muted hover:text-ink",
+            "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+            o.value === value ? "bg-brand text-white shadow-sm" : "text-muted hover:bg-surface hover:text-ink",
           )}
         >
           {o.label}

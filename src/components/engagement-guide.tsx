@@ -35,7 +35,7 @@ const DEFINITIONS: { platform: Platform; formula: string; base: string; note: st
 
 export function EngagementGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
   return (
-    <details open={defaultOpen} className="group rounded-xl border border-line bg-surface shadow-[var(--shadow)]">
+    <details open={defaultOpen} className="group rounded-2xl border border-line bg-surface shadow-[var(--shadow)]">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium sm:px-5 [&::-webkit-details-marker]:hidden">
         <Info className="size-4 text-brand" aria-hidden />
         How is engagement calculated?
