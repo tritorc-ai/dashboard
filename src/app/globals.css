@@ -54,9 +54,9 @@
   --color-good: var(--good);
   --color-bad: var(--bad);
   --color-warn: var(--warn);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-serif: Georgia, "Times New Roman", serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-source), "Source Sans Pro", "Source Sans 3", Arial, sans-serif;
+  --font-serif: var(--font-source), "Source Sans Pro", "Source Sans 3", Arial, sans-serif;
+  --font-mono: var(--font-source), "Source Sans Pro", "Source Sans 3", Arial, sans-serif;
 }
 
 html {
@@ -69,15 +69,15 @@ html.dark {
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  font-size: 15px;
+  font-family: var(--font-source), "Source Sans Pro", "Source Sans 3", Arial, sans-serif;
+  font-size: 16px;
   -webkit-font-smoothing: antialiased;
 }
 
 h1,
 h2,
 h3 {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--font-source), "Source Sans Pro", "Source Sans 3", Arial, sans-serif;
 }
 
 /* neo-brutalist KPI tiles: flat colour, 2px ink border, hard offset shadow (same look as the SEO dashboard) */
@@ -95,17 +95,11 @@ h3 {
   transform: translate(-2px, -2px);
   box-shadow: 7px 7px 0 var(--ink);
 }
-.kpis > section:nth-child(6n + 1) { --nb: #ffe27a; }
-.kpis > section:nth-child(6n + 2) { --nb: #ff9ec4; }
-.kpis > section:nth-child(6n + 3) { --nb: #8fe5b0; }
-.kpis > section:nth-child(6n + 4) { --nb: #9ed3ff; }
-.kpis > section:nth-child(6n + 5) { --nb: #ffb98a; }
-.kpis > section:nth-child(6n + 6) { --nb: #c9b5ff; }
 .kpis > section .text-muted { color: #222 !important; font-weight: 600; }
 .kpis > section .text-good { color: #0b5e2e !important; font-weight: 800; }
 .kpis > section .text-bad { color: #9e1208 !important; font-weight: 800; }
 .kpis > section .tabular.text-2xl {
-  font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+  font-family: var(--font-source), "Source Sans Pro", "Source Sans 3", Arial, sans-serif;
   font-size: 40px;
   line-height: 1.1;
   font-weight: 800;
@@ -144,3 +138,13 @@ h3 {
     max-width: none !important;
   }
 }
+
+/* all form controls and buttons use the page font */
+input, select, textarea, button { font-family: inherit; }
+
+/* site switcher under the logo (Social <-> SEO) */
+.site-switch { display: flex; margin-top: 12px; border: 2px solid var(--ink); border-radius: 4px; box-shadow: 2px 2px 0 var(--ink); overflow: hidden; }
+.site-switch a { flex: 1; text-align: center; padding: 6px 8px; font-size: 13px; font-weight: 700; color: var(--text); background: #fff; text-decoration: none; }
+.site-switch a + a { border-left: 2px solid var(--ink); }
+.site-switch a[aria-current="page"] { background: #111; color: #fff; }
+.site-switch a:not([aria-current]):hover { background: #ffe27a; color: #111; }

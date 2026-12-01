@@ -110,6 +110,10 @@ function Brand() {
     <div className="mb-2 border-b border-line px-5 pb-4 pt-5">
       <Image src="/brand/tritorc-logo.png" alt="TRITORC" width={120} height={16} priority />
       <p className="mt-2 text-xs text-muted">Social media &amp; website analytics</p>
+      <nav className="site-switch" aria-label="Switch dashboard">
+        <a href="https://social.tritorc.com" aria-current="page">Social</a>
+        <a href="https://seodashboard.tritorc.com">SEO</a>
+      </nav>
     </div>
   );
 }
