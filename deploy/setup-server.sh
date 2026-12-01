@@ -28,7 +28,7 @@ else
 fi
 
 # 3. environment (values come from the SEO dashboard's env file on this server)
-get() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2-; }
+get() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2- || true; }
 {
   echo "MONGODB_URI=$(get MONGODB_URI)"
   echo "MONGODB_DB=tritorc_social"
