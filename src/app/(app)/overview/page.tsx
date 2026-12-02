@@ -107,8 +107,8 @@ export default function OverviewPage() {
         ))}
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
+      <div className="mt-4 grid grid-cols-1 gap-4">
+        <Card>
           <CardHeader title="Engagements over time" hint="Likes, comments, shares and saves, by platform" />
           <RangeTrendChart
             initialFrom={view.chart.from}

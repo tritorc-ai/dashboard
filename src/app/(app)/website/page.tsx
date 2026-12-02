@@ -179,8 +179,8 @@ export default function WebsitePage() {
             <Kpi label="Key events (enquiries)" value={fmtNum(sum(cur, (r) => r.keyEvents))} change={delta(sum(cur, (r) => r.keyEvents), comparable ? sum(prev, (r) => r.keyEvents) : null)} note={`${fmtNum(sum(cur.filter((r) => !isPaidSocial(r)), (r) => r.keyEvents))} from organic posts`} />
           </div>
 
-          <div className="mt-4 grid gap-4 xl:grid-cols-3">
-            <Card className="xl:col-span-2">
+          <div className="mt-4 grid grid-cols-1 gap-4">
+            <Card>
               <CardHeader title="Social sessions over time" hint="Organic posts vs paid ads" />
               <RangeTrendChart
                 initialFrom={view.chart.from}
