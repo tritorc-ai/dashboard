@@ -14,7 +14,7 @@ export async function loadDataset(opts: { refresh?: boolean } = {}): Promise<Dat
     const res = await fetch(opts.refresh ? "/api/dataset?refresh=1" : "/api/dataset", { cache: "no-store" });
     if (res.ok) {
       const ds = (await res.json()) as Dataset;
-      if (ds?.posts?.length) return ds;
+      if (ds?.posts?.length || ds?.web?.length) return ds;
     }
   } catch {
     /* fall through to sample data */
