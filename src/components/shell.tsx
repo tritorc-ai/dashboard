@@ -115,6 +115,7 @@ function Brand() {
         <a href="https://social.tritorc.com" aria-current="page">Social</a>
         <a href="https://seodashboard.tritorc.com">SEO</a>
       </nav>
+      <UserChip />
     </div>
   );
 }
@@ -184,9 +185,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <aside className="no-print sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-line bg-surface lg:flex">
           <Brand />
           <Nav />
-          <div className="mt-auto" />
-          <UserChip />
-          <div className="p-4 text-xs text-muted">
+          <div className="mt-auto p-4 text-xs text-muted">
             {ds?.source === "sample" && (
               <span className="rounded-md bg-warn/15 px-2 py-1 font-medium text-warn">Sample data</span>
             )}
@@ -206,7 +205,6 @@ export function Shell({ children }: { children: ReactNode }) {
               </button>
               <Brand />
               <Nav onNavigate={() => setMenu(false)} />
-              <UserChip />
             </div>
           </div>
         )}
