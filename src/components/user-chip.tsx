@@ -29,7 +29,7 @@ export function UserChip() {
   const btn =
     "flex-1 whitespace-nowrap rounded-full border border-line bg-surface px-3 py-1.5 text-center text-[12.5px] font-semibold text-ink transition-colors hover:border-brand hover:text-brand";
   return (
-    <div className="mt-3 rounded-2xl border border-brand bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.06),0_4px_14px_rgba(37,99,235,0.12)]">
+    <div className="rounded-2xl border border-brand bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.06),0_4px_14px_rgba(37,99,235,0.12)]">
       <div className="flex items-center gap-2.5">
         <div className="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand text-[15px] font-extrabold text-white">{initials}</div>
         <div className="min-w-0">
