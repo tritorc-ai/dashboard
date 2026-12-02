@@ -184,7 +184,7 @@ export interface Dataset {
   live?: Record<string, { syncedAt?: string; error?: string; note?: string; items?: number; warnings?: string[] }>;
   /** Last time the dataset was refreshed from its source */
   updatedAt: string;
-  source: "sample" | "exports" | "database";
+  source: "sample" | "exports" | "database" | "live";
 }
 
 export type PostEdit = Partial<

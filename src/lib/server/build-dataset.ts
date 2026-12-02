@@ -1,4 +1,4 @@
-import type { Account, Dataset, FollowerPoint, Post } from "../types";
+import type { Account, Dataset, FollowerPoint, Post, Target } from "../types";
 import { loadFromExports } from "./load-exports";
 import { fetchGa4 } from "./ga4-api";
 import { fetchMeta, type MetaLive } from "./meta-api";
@@ -11,9 +11,24 @@ import { mergeFollowerHistory } from "./follower-store";
  * Dataset = platform exports (history, private analytics) + live API data (fresh numbers).
  * Live sources override the numbers they cover; everything else comes from the exports.
  */
+const liveConfigured = () => Boolean(process.env.YOUTUBE_API_KEY?.trim() || process.env.META_ACCESS_TOKEN?.trim() || process.env.GA4_PROPERTY_ID?.trim() || process.env.META_AD_ACCOUNT_ID?.trim());
+
+/** Starting point when there are no export files: nothing, the live APIs fill it in. */
+function emptyLiveBase(): Dataset {
+  const targets: Target[] = [
+    { id: "t-posts", label: "Posts published", metric: "posts", monthly: 20 },
+    { id: "t-eng", label: "Engagements", metric: "engagements", monthly: 1500 },
+    { id: "t-fol", label: "Net new followers", metric: "newFollowers", monthly: 250 },
+    { id: "t-leads", label: "Qualified leads", metric: "leads", monthly: 5 },
+  ];
+  return { accounts: [], posts: [], followers: [], campaigns: [], targets, web: [], audience: [], coverage: {}, updatedAt: new Date().toISOString(), source: "live" };
+}
+
 export async function buildDataset(opts: { force?: boolean } = {}): Promise<Dataset | null> {
-  const base = loadFromExports();
-  if (!base) return null;
+  const fromExports = loadFromExports();
+  // no exports and no live source configured: nothing to show (the page falls back to its sample data)
+  if (!fromExports && !liveConfigured()) return null;
+  const base = fromExports ?? emptyLiveBase();
 
   const live: NonNullable<Dataset["live"]> = {};
   const [yt, ga, meta, ads] = await Promise.all([fetchYouTube(opts.force), fetchGa4(opts.force), fetchMeta(opts.force), fetchMetaAds(opts.force)]);
@@ -81,6 +96,8 @@ export async function buildDataset(opts: { force?: boolean } = {}): Promise<Data
   if (syncTimes.length) base.updatedAt = syncTimes[syncTimes.length - 1];
   base.live = live;
   base.utmLinks = await readLinks().catch(() => []);
+  // live-only dataset that came back empty (keys wrong, quota, network): behave as if nothing was connected
+  if (!fromExports && !base.posts.length && !base.web.length && !base.ads?.length) return null;
   return base;
 }
 

@@ -194,6 +194,9 @@ export function Shell({ children }: { children: ReactNode }) {
             {ds?.source === "sample" && (
               <span className="rounded-md bg-warn/15 px-2 py-1 font-medium text-warn">Sample data</span>
             )}
+            {ds?.source === "live" && (
+              <span className="rounded-md bg-good/15 px-2 py-1 font-medium text-good">Live data · APIs</span>
+            )}
             {ds?.source === "exports" && (
               <span className="rounded-md bg-good/15 px-2 py-1 font-medium text-good">Real data · exports</span>
             )}

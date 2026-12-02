@@ -60,7 +60,7 @@ export default function SettingsPage() {
         <Card>
           <CardHeader title="Data source" />
           <div className="flex items-center gap-2 text-sm">
-            <Badge tone={ds.source === "sample" ? "warn" : "good"}>{ds.source === "sample" ? "Sample data" : ds.source === "exports" ? "Platform exports" : "Live database"}</Badge>
+            <Badge tone={ds.source === "sample" ? "warn" : "good"}>{ds.source === "sample" ? "Sample data" : ds.source === "exports" ? "Platform exports" : ds.source === "live" ? "Live APIs" : "Live database"}</Badge>
             <span className="text-muted">Updated {fmtDate(ds.updatedAt)}</span>
           </div>
           <p className="mt-2 text-sm text-muted">
