@@ -105,7 +105,7 @@ export default function InsightsPage() {
     <>
       <PageHeader title="Content insights" description="What to publish more of, what to improve, and when to post. Based on posts in the selected period — treat small samples (under ~10 posts) as hints, not conclusions." />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4">
         <Card>
           <CardHeader title="Engagement rate by format" />
           <BarList items={v.formatEr} format={pct1} />
@@ -122,7 +122,7 @@ export default function InsightsPage() {
           <CardHeader title="Average link clicks by product" hint="Instagram has no link-click metric, so it is excluded" />
           <BarList items={v.productClicks} format={fmtNum} color="var(--c-facebook)" />
         </Card>
-        <Card className="lg:col-span-2">
+        <Card>
           <CardHeader title="Best day and hour to post" hint="Average engagement rate per slot" />
           <Heatmap cells={v.cells} format={(n) => n.toFixed(1)} />
         </Card>
