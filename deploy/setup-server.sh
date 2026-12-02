@@ -39,6 +39,7 @@ get() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2- || true; }
 {
   echo "MONGODB_URI=$(get MONGODB_URI)"
   echo "MONGODB_DB=tritorc_social"
+  bk="$(get BREVO_API_KEY)"; [ -n "$bk" ] && echo "BREVO_API_KEY=$bk" || true
   echo "GA4_PROPERTY_ID=$(get GA4_PROPERTY_ID)"
   sa="$(get GOOGLE_SERVICE_ACCOUNT_FILE)"; [ -n "$sa" ] && echo "GA4_KEY_FILE=$sa"
   echo "PORT=$PORT"
