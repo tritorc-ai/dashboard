@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Card, CardHeader, BarList, Empty, PageHeader, PlatformTag } from "@/components/ui";
-import { ColumnChart, RangeTrendChart } from "@/components/charts";
+import { RangeColumnChart, RangeTrendChart } from "@/components/charts";
 import { PageLoading } from "@/components/loading";
 import { EngagementGuide } from "@/components/engagement-guide";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -140,7 +140,7 @@ export default function PlatformsPage() {
         )}
       </Card>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4">
         <Card>
           <CardHeader title="Follower growth" hint="Total followers by platform" />
           <RangeTrendChart
@@ -185,7 +185,13 @@ export default function PlatformsPage() {
         </Card>
         <Card>
           <CardHeader title="Posting cadence" hint="Posts published per period, all selected platforms" />
-          <ColumnChart data={view.cadence} dataKey="posts" format={(n) => String(Math.round(n))} />
+          <RangeColumnChart
+            initialFrom={view.chart.from}
+            initialTo={view.chart.to}
+            min={view.chart.min}
+            max={view.chart.max}
+            build={(bs) => bs.map((b) => postsInBucket(view.chart.matching, b).length)}
+          />
         </Card>
       </div>
     </>

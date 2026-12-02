@@ -215,7 +215,7 @@ export default function CampaignsPage() {
         <p className="mt-2 text-xs text-muted">Cost per lead only appears for campaigns with paid posts.</p>
       </Card>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4">
         <Card>
           <CardHeader
             title="Funnel"

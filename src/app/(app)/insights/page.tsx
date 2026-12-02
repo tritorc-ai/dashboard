@@ -2,11 +2,11 @@
 
 import { useMemo } from "react";
 import { BarList, Card, CardHeader, Empty, PageHeader, PlatformTag } from "@/components/ui";
-import { Heatmap, PostsVsRateChart } from "@/components/charts";
+import { Heatmap, RangePostsVsRateChart } from "@/components/charts";
 import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useDashboard } from "@/lib/use-dashboard";
-import { addDays, avg, engagementRate, fmtNum, fmtPct, groupBy, sumOrNull } from "@/lib/metrics";
+import { avg, engagementRate, fmtNum, fmtPct, groupBy, postsInBucket, startOfDay, sumOrNull } from "@/lib/metrics";
 import type { Post } from "@/lib/types";
 
 const pct1 = (n: number) => `${n.toFixed(2)}%`;
@@ -60,21 +60,14 @@ export default function InsightsPage() {
       .sort((a, b) => (b.er ?? 0) - (a.er ?? 0))
       .slice(0, 8);
 
-    // posts per week vs average engagement rate
-    const weeks: { label: string; posts: number; rate: number | null }[] = [];
-    const dow = (d.range.from.getUTCDay() + 6) % 7;
-    for (let s = addDays(d.range.from, -dow); s <= d.range.to; s = addDays(s, 7)) {
-      const e = addDays(s, 7).getTime();
-      const ps = P.filter((p) => {
-        const t = new Date(p.publishedAt).getTime();
-        return t >= s.getTime() && t < e;
-      });
-      weeks.push({
-        label: s.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }),
-        posts: ps.length,
-        rate: avg(ps, engagementRate),
-      });
-    }
+    // posts per period vs average engagement rate (the chart has its own range controls)
+    const chart = {
+      from: d.range.from,
+      to: d.range.to,
+      max: d.today,
+      min: ds.posts.length ? startOfDay(new Date(ds.posts[0].publishedAt)) : d.range.from,
+      matching: d.matching,
+    };
 
     const ranked = [...P].filter((p) => engagementRate(p) != null && (p.reach ?? p.impressions ?? 0) > 500).sort((a, b) => (engagementRate(b) ?? 0) - (engagementRate(a) ?? 0));
 
@@ -86,7 +79,7 @@ export default function InsightsPage() {
       objectiveEr: by((p) => p.objective, (ps) => avg(ps, engagementRate)),
       cells,
       tags,
-      weeks,
+      chart,
       top: ranked.slice(0, 5),
       bottom: ranked.slice(-5).reverse(),
     };
@@ -127,8 +120,19 @@ export default function InsightsPage() {
           <Heatmap cells={v.cells} format={(n) => n.toFixed(1)} />
         </Card>
         <Card>
-          <CardHeader title="Posting frequency vs engagement" hint="Bars: posts per week · Line: average engagement rate" />
-          <PostsVsRateChart data={v.weeks} />
+          <CardHeader title="Posting frequency vs engagement" hint="Bars: posts per period · Line: average engagement rate" />
+          <RangePostsVsRateChart
+            initialFrom={v.chart.from}
+            initialTo={v.chart.to}
+            min={v.chart.min}
+            max={v.chart.max}
+            build={(bs) =>
+              bs.map((b) => {
+                const ps = postsInBucket(v.chart.matching, b);
+                return { posts: ps.length, rate: avg(ps, engagementRate) };
+              })
+            }
+          />
         </Card>
         <Card>
           <CardHeader title="Hashtag leaderboard" hint="Hashtags used on 2+ posts, by average engagement rate" />

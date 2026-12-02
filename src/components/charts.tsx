@@ -216,7 +216,7 @@ export function ColumnChart({
           <XAxis dataKey="label" {...axisProps} minTickGap={16} />
           <YAxis {...axisProps} width={44} tickFormatter={(v) => format(v)} />
           <Tooltip content={<TooltipBox format={format} />} cursor={{ fill: "var(--surface-2)" }} />
-          <Bar dataKey={dataKey} name={dataKey} fill={color} radius={[4, 4, 0, 0]} />
+          <Bar dataKey={dataKey} name={dataKey} fill={color} radius={[6, 6, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -240,18 +240,25 @@ export function PostsVsRateChart({
           <YAxis yAxisId="l" {...axisProps} width={32} />
           <YAxis yAxisId="r" orientation="right" {...axisProps} width={40} tickFormatter={(v) => `${v}%`} />
           <Tooltip
+            cursor={{ stroke: "var(--brand)", strokeDasharray: "3 3" }}
             content={({ active, payload, label }) =>
               active && payload?.length ? (
-                <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-lg">
-                  <div className="mb-1 font-medium">{label}</div>
-                  <div>Posts: {payload[0]?.payload.posts}</div>
-                  <div>Avg engagement rate: {payload[0]?.payload.rate == null ? "N/A" : `${payload[0].payload.rate.toFixed(2)}%`}</div>
+                <div className="min-w-48 rounded-2xl border border-line bg-surface px-4 py-3 text-[13px] shadow-[0_12px_32px_rgba(16,24,40,0.18)]">
+                  <div className="mb-2 border-b border-line pb-2 text-sm font-bold">{label}</div>
+                  <div className="flex items-center justify-between gap-6 py-0.5">
+                    <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-sm" style={{ background: "#93c5fd" }} />Posts</span>
+                    <span className="tabular text-sm font-bold">{payload[0]?.payload.posts}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-6 py-0.5">
+                    <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: "#7653ed" }} />Avg engagement rate</span>
+                    <span className="tabular text-sm font-bold">{payload[0]?.payload.rate == null ? "N/A" : `${payload[0].payload.rate.toFixed(2)}%`}</span>
+                  </div>
                 </div>
               ) : null
             }
           />
-          <Bar yAxisId="l" dataKey="posts" name="Posts" fill="var(--surface-2)" stroke="var(--line)" radius={[4, 4, 0, 0]} />
-          <Line yAxisId="r" dataKey="rate" name="Engagement rate" stroke="var(--brand)" strokeWidth={2} dot={false} connectNulls />
+          <Bar yAxisId="l" dataKey="posts" name="Posts" fill="#bfdbfe" radius={[6, 6, 0, 0]} />
+          <Line yAxisId="r" type="linear" dataKey="rate" name="Engagement rate" stroke="#7653ed" strokeWidth={2} dot={false} activeDot={{ r: 4 }} connectNulls />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
@@ -334,6 +341,67 @@ const GRANS: { value: Gran; label: string }[] = [
 const dateInput =
   "h-9 rounded-full border border-line bg-surface px-3 text-[13px] font-medium outline-none hover:border-brand focus-visible:border-brand";
 
+export interface RangeProps {
+  initialFrom: Date;
+  initialTo: Date;
+  min: Date;
+  max: Date;
+  height?: number;
+}
+
+/** State shared by the range controls: preset, From / To and bucket size. */
+function useRange({ initialFrom, initialTo, min, max }: RangeProps) {
+  const [from, setFrom] = useState(ymd(initialFrom));
+  const [to, setTo] = useState(ymd(initialTo));
+  const [gran, setGran] = useState<Gran>(autoGran(initialFrom, initialTo));
+  const maxS = ymd(max);
+  const presetFrom = (days: number) => ymd(days ? addDays(max, -(days - 1)) : min);
+  const active = PRESETS.find((p) => to === maxS && from === presetFrom(p.days))?.id ?? "";
+  const pick = (id: string) => {
+    const p = PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    const fr = presetFrom(p.days);
+    setFrom(fr);
+    setTo(maxS);
+    setGran(autoGran(new Date(fr + "T00:00:00Z"), max));
+  };
+  const f = new Date(from + "T00:00:00Z");
+  const t = new Date(to + "T00:00:00Z");
+  const valid = !Number.isNaN(f.getTime()) && !Number.isNaN(t.getTime()) && f <= t;
+  const buckets = valid ? bucketsBy(f, t, gran) : [];
+  return { from, to, gran, setFrom, setTo, setGran, active, pick, maxS, minS: ymd(min), buckets, range: { from: f, to: t } };
+}
+
+function RangeToolbar({ r }: { r: ReturnType<typeof useRange> }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <Segmented label="Range" value={r.active} onChange={r.pick} options={PRESETS.map((p) => ({ value: p.id, label: p.label }))} />
+      <label className="inline-flex items-center gap-1.5 text-xs text-muted">
+        From
+        <input type="date" className={dateInput} value={r.from} min={r.minS} max={r.to} onChange={(e) => e.target.value && r.setFrom(e.target.value)} />
+      </label>
+      <label className="inline-flex items-center gap-1.5 text-xs text-muted">
+        To
+        <input type="date" className={dateInput} value={r.to} min={r.from} max={r.maxS} onChange={(e) => e.target.value && r.setTo(e.target.value)} />
+      </label>
+      <Segmented label="Group by" value={r.gran} onChange={(v) => r.setGran(v as Gran)} options={GRANS} />
+    </div>
+  );
+}
+
+function LegendRow({ items }: { items: { label: string; color: string; shape?: "dot" | "bar" }[] }) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      {items.map((s) => (
+        <span key={s.label} className="inline-flex items-center gap-1.5">
+          <span className={s.shape === "bar" ? "h-2 w-3 rounded-sm" : "size-2 rounded-full"} style={{ background: s.color }} />
+          {s.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Time-series chart with its own range presets, From / To dates and Day…Year buckets (same controls as the SEO dashboard).
  * `build` turns the chosen buckets into rows (one key per series); the label of each row is set here.
@@ -342,73 +410,56 @@ export function RangeTrendChart({
   build,
   series,
   format = fmtCompact,
-  initialFrom,
-  initialTo,
-  min,
-  max,
   height = 300,
-}: {
+  ...range
+}: RangeProps & {
   build: (buckets: Bucket[], range: { from: Date; to: Date }) => Record<string, string | number | null>[];
   series: Series[];
   format?: (n: number) => string;
-  initialFrom: Date;
-  initialTo: Date;
-  min: Date;
-  max: Date;
-  height?: number;
 }) {
-  const [from, setFrom] = useState(ymd(initialFrom));
-  const [to, setTo] = useState(ymd(initialTo));
-  const [gran, setGran] = useState<Gran>(autoGran(initialFrom, initialTo));
-
-  const maxS = ymd(max);
-  const presetFrom = (days: number) => ymd(days ? addDays(max, -(days - 1)) : min);
-  const active = PRESETS.find((p) => to === maxS && from === presetFrom(p.days))?.id ?? "";
-  const pick = (id: string) => {
-    const p = PRESETS.find((x) => x.id === id);
-    if (!p) return;
-    const f = presetFrom(p.days);
-    setFrom(f);
-    setTo(maxS);
-    setGran(autoGran(new Date(f + "T00:00:00Z"), max));
-  };
-
-  const f = new Date(from + "T00:00:00Z");
-  const t = new Date(to + "T00:00:00Z");
-  const valid = !Number.isNaN(f.getTime()) && !Number.isNaN(t.getTime()) && f <= t;
-  const buckets = valid ? bucketsBy(f, t, gran) : [];
-  const rows = buckets.length ? build(buckets, { from: f, to: t }).map((r, i) => ({ ...r, label: buckets[i].label })) : [];
-
+  const r = useRange(range as RangeProps);
+  const rows = r.buckets.length ? build(r.buckets, r.range).map((row, i) => ({ ...row, label: r.buckets[i].label })) : [];
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Segmented
-          label="Range"
-          value={active}
-          onChange={pick}
-          options={PRESETS.map((p) => ({ value: p.id, label: p.label }))}
-        />
-        <label className="inline-flex items-center gap-1.5 text-xs text-muted">
-          From
-          <input type="date" className={dateInput} value={from} min={ymd(min)} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
-        </label>
-        <label className="inline-flex items-center gap-1.5 text-xs text-muted">
-          To
-          <input type="date" className={dateInput} value={to} min={from} max={maxS} onChange={(e) => e.target.value && setTo(e.target.value)} />
-        </label>
-        <Segmented label="Group by" value={gran} onChange={(v) => setGran(v as Gran)} options={GRANS} />
-      </div>
+      <RangeToolbar r={r} />
       <TrendChart data={rows} series={series} format={format} height={height} hideLegend />
-      {series.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-          {series.map((s) => (
-            <span key={s.key} className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full" style={{ background: s.color }} />
-              {s.label}
-            </span>
-          ))}
-        </div>
-      )}
+      {series.length > 0 && <LegendRow items={series.map((s) => ({ label: s.label, color: s.color }))} />}
+    </div>
+  );
+}
+
+/** Posts per period (bars) against average engagement rate (line), with the same range controls. */
+export function RangePostsVsRateChart({
+  build,
+  height = 300,
+  ...range
+}: RangeProps & { build: (buckets: Bucket[]) => { posts: number; rate: number | null }[] }) {
+  const r = useRange(range as RangeProps);
+  const rows = r.buckets.length ? build(r.buckets).map((row, i) => ({ ...row, label: r.buckets[i].label })) : [];
+  return (
+    <div>
+      <RangeToolbar r={r} />
+      <PostsVsRateChart data={rows} height={height} />
+      <LegendRow items={[{ label: "Posts", color: "#bfdbfe", shape: "bar" }, { label: "Avg engagement rate", color: "#7653ed" }]} />
+    </div>
+  );
+}
+
+/** Bars of one value per period (e.g. posts published), with the same range controls. */
+export function RangeColumnChart({
+  build,
+  format = (n: number) => String(Math.round(n)),
+  name = "Posts",
+  height = 280,
+  ...range
+}: RangeProps & { build: (buckets: Bucket[]) => number[]; format?: (n: number) => string; name?: string }) {
+  const r = useRange(range as RangeProps);
+  const values = r.buckets.length ? build(r.buckets) : [];
+  const rows = r.buckets.map((b, i) => ({ label: b.label, [name]: values[i] ?? 0 }));
+  return (
+    <div>
+      <RangeToolbar r={r} />
+      <ColumnChart data={rows} dataKey={name} format={format} height={height} />
     </div>
   );
 }
