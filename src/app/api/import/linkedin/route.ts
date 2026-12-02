@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { denyViewer } from "@/lib/server/role";
 import path from "node:path";
 import { connection } from "next/server";
 import * as XLSX from "xlsx";
@@ -19,6 +20,8 @@ function kindOf(names: string[]): "content" | "followers" | "visitors" | null {
 }
 
 export async function POST(request: Request) {
+  const denied = denyViewer(request);
+  if (denied) return denied;
   await connection();
   try {
     const form = await request.formData();

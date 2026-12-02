@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { mongoConfigured, readState, writeState } from "@/lib/server/mongo";
+import { denyViewer } from "@/lib/server/role";
 
 /**
  * Shared UI state (tags, notes, campaigns, targets, planned posts, imported GA4 rows) so the whole team sees the same data.
@@ -21,6 +22,8 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   await connection();
+  const denied = denyViewer(request);
+  if (denied) return denied;
   if (!mongoConfigured()) return Response.json({ configured: false }, { status: 501 });
   try {
     const text = await request.text();
