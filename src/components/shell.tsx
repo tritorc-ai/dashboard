@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   Link2,
+  Mail,
   Megaphone,
   Menu,
   Moon,
@@ -39,7 +40,9 @@ const NAV = [
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
   { href: "/utm", label: "UTM links", icon: Link2 },
   { href: "/website", label: "Website (GA4)", icon: Globe },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
+  { href: "/calendar", label: "Planning calendar", icon: CalendarDays },
+  { href: "/activity", label: "Activity calendar", icon: CalendarDays },
+  { href: "/brevo", label: "Brevo (email)", icon: Mail },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/settings", label: "Settings & imports", icon: Settings },
 ];

@@ -168,7 +168,7 @@ export function buildHighlights(d: Derived, ds: Dataset): Highlight[] {
     const gap = Math.floor((today.getTime() - new Date(last.publishedAt).getTime()) / 86400000);
     if (gap >= 7) {
       const name = ds.accounts.find((a) => a.id === id)?.name;
-      out.push({ tone: "warn", title: `No post on ${name} (${ds.accounts.find((a) => a.id === id)?.platform}) for ${gap} days`, detail: "Check the content calendar for a gap." });
+      out.push({ tone: "warn", title: `No post on ${name} (${ds.accounts.find((a) => a.id === id)?.platform}) for ${gap} days`, detail: "Check the planning calendar for a gap." });
     }
   }
 

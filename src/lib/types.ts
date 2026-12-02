@@ -57,6 +57,8 @@ export interface Post {
   timeKnown?: boolean;
   /** true when likes/comments are real (live API) rather than defaulted to 0 */
   engagementKnown?: boolean;
+  /** who published it, when the platform export says (LinkedIn) */
+  postedBy?: string;
   /** YouTube only */
   watchHours?: number | null;
   subscribersGained?: number | null;
