@@ -5,7 +5,8 @@ import { MongoClient, type Db } from "mongodb";
  * data/ files and the browser's localStorage, exactly as before.
  * Uses its own database (MONGODB_DB, default "tritorc_social"), separate from the SEO dashboard's.
  */
-export const mongoConfigured = () => Boolean(process.env.MONGODB_URI);
+/** DISABLE_MONGO=1 turns the shared database off (for trying changes locally without touching the live data). */
+export const mongoConfigured = () => Boolean(process.env.MONGODB_URI) && process.env.DISABLE_MONGO !== "1";
 
 const g = globalThis as unknown as { __tritorcMongo?: Promise<MongoClient> };
 

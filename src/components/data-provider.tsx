@@ -38,6 +38,7 @@ interface Ctx {
   planned: PlannedPost[];
   addPlanned: (p: Omit<PlannedPost, "id">) => void;
   removePlanned: (id: string) => void;
+  updatePlanned: (id: string, patch: Partial<Omit<PlannedPost, "id">>) => void;
   addCampaign: (name: string, product: string) => string;
   setTarget: (id: string, monthly: number) => void;
   resetLocalChanges: () => void;
@@ -177,6 +178,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setOverlay((o) => ({ ...o, planned: o.planned.filter((x) => x.id !== id) }));
   }, []);
 
+  const updatePlanned = useCallback((id: string, patch: Partial<Omit<PlannedPost, "id">>) => {
+    setOverlay((o) => ({ ...o, planned: o.planned.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  }, []);
+
   const addCampaign = useCallback((name: string, product: string) => {
     const id = `c${Date.now()}`;
     setOverlay((o) => ({ ...o, campaigns: [...o.campaigns, { id, name, product }] }));
@@ -229,6 +234,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     planned: overlay.planned,
     addPlanned,
     removePlanned,
+    updatePlanned,
     addCampaign,
     setTarget,
     resetLocalChanges,
