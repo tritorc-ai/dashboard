@@ -8,6 +8,8 @@
  *
  * Not in Brevo's public API, so not here: automations (workflows), forms, landing pages, web push, conversations.
  */
+import { mongoConfigured, readState, writeState } from "./mongo";
+
 const API = "https://api.brevo.com/v3";
 const TTL_MS = 10 * 60 * 1000;
 
@@ -85,9 +87,33 @@ export interface BrevoResult {
   configured: boolean;
   data?: BrevoLive;
   error?: string;
+  /** the copy shown is older than the refresh interval; a fresh one is being fetched in the background */
+  stale?: boolean;
 }
 
-let cache: { at: number; data: BrevoLive } | null = null;
+// one shared holder: the start-up warm job and the API route are separate modules inside Next, so plain variables would not be shared
+type Held = { cache: { at: number; data: BrevoLive } | null; inflight: Promise<BrevoResult> | null; detail: Map<number, { at: number; data: BrevoCampaignDetail }> };
+const held = ((globalThis as unknown as { __brevoHeld?: Held }).__brevoHeld ??= { cache: null, inflight: null, detail: new Map() });
+const SAVED_KEY = "brevo_cache";
+
+/** The last good copy is also kept in the shared database, so a restart does not start from nothing. */
+async function loadSaved() {
+  if (!mongoConfigured()) return null;
+  try {
+    const s = await readState<{ at: number; data: BrevoLive }>(SAVED_KEY);
+    return s?.data ? s : null;
+  } catch {
+    return null;
+  }
+}
+async function saveCopy(c: { at: number; data: BrevoLive }) {
+  if (!mongoConfigured()) return;
+  try {
+    await writeState(SAVED_KEY, c);
+  } catch {
+    /* the memory copy still works */
+  }
+}
 
 async function brevo<T>(path: string, key: string, params: Record<string, string> = {}): Promise<T> {
   const u = new URL(`${API}/${path}`);
@@ -158,10 +184,41 @@ interface RawAttribute {
 
 const day = (s?: string) => (s ?? "").slice(0, 10);
 
+const refresh = (): Promise<BrevoResult> => (held.inflight ??= fetchBrevo().finally(() => (held.inflight = null)));
+
+/**
+ * What the Brevo page gets. Normally an instant answer from the saved copy; a copy older than 10 minutes is shown at once
+ * and refreshed in the background. "Sync now" (force) waits for fresh numbers.
+ */
 export async function loadBrevo(force = false): Promise<BrevoResult> {
+  if (!process.env.BREVO_API_KEY?.trim()) return { configured: false };
+  if (force) return refresh();
+  if (!held.cache || Date.now() - held.cache.at >= TTL_MS) {
+    // nothing in memory, or an old copy: a newer one may have been saved (by the warm job, or before a restart)
+    const saved = await loadSaved();
+    if (saved && (!held.cache || saved.at > held.cache.at)) held.cache = saved;
+  }
+  if (held.cache) {
+    const stale = Date.now() - held.cache.at >= TTL_MS;
+    if (stale) void refresh();
+    return { configured: true, data: held.cache.data, ...(stale ? { stale: true } : {}) };
+  }
+  return refresh(); // the very first time ever: nothing saved yet
+}
+
+/** Called once when the server starts: loads the saved copy and keeps it fresh, so people never wait for Brevo. */
+export function warmBrevo() {
+  if (!process.env.BREVO_API_KEY?.trim()) return;
+  const g = globalThis as { __brevoWarm?: boolean };
+  if (g.__brevoWarm) return;
+  g.__brevoWarm = true;
+  void loadBrevo();
+  setInterval(() => void refresh(), TTL_MS - 60_000).unref();
+}
+
+async function fetchBrevo(): Promise<BrevoResult> {
   const key = process.env.BREVO_API_KEY?.trim();
   if (!key) return { configured: false };
-  if (!force && cache && Date.now() - cache.at < TTL_MS) return { configured: true, data: cache.data };
 
   const warnings: string[] = [];
   /** one section failing must not hide the rest */
@@ -314,7 +371,8 @@ export async function loadBrevo(force = false): Promise<BrevoResult> {
       },
       warnings,
     };
-    cache = { at: Date.now(), data };
+    held.cache = { at: Date.now(), data };
+    void saveCopy(held.cache);
     return { configured: true, data };
   } catch (e) {
     return { configured: true, error: e instanceof Error ? e.message : "Brevo request failed" };
@@ -346,7 +404,17 @@ export interface BrevoCampaignDetail {
 }
 
 /** One campaign's detail: links, devices, browsers, domains and numbers per list. */
+const detailCache = held.detail;
 export async function loadBrevoCampaign(id: number): Promise<BrevoCampaignDetail> {
+  const hit = detailCache.get(id);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.data;
+  const data = await fetchCampaignDetail(id);
+  detailCache.set(id, { at: Date.now(), data });
+  if (detailCache.size > 200) detailCache.delete(detailCache.keys().next().value as number);
+  return data;
+}
+
+async function fetchCampaignDetail(id: number): Promise<BrevoCampaignDetail> {
   const key = process.env.BREVO_API_KEY?.trim();
   if (!key) throw new Error("Brevo is not connected");
   const c = await brevo<Record<string, unknown>>(`emailCampaigns/${id}`, key, { statistics: "globalStats" });
