@@ -198,6 +198,7 @@ function loadLinkedIn(file: string, accountId: string): Post[] {
     comments: col("Comments"),
     reposts: col("Reposts"),
     type: col("Post type"),
+    by: col("Posted by"),
   };
   const posts: Post[] = [];
   body.forEach((r, i) => {
@@ -215,6 +216,7 @@ function loadLinkedIn(file: string, accountId: string): Post[] {
       url: link || "#",
       publishedAt: d.iso,
       timeKnown: false,
+      postedBy: c.by >= 0 ? String(r[c.by] ?? "").trim() || undefined : undefined,
       caption: clean(title).slice(0, 300),
       // the export doesn't say image/document/text; only posts with video views are known to be videos
       format: (views != null ? "Video" : "Post") as Format,

@@ -60,6 +60,8 @@ export interface Post {
   /** YouTube only */
   watchHours?: number | null;
   subscribersGained?: number | null;
+  /** who published it, when the platform export says (LinkedIn) */
+  postedBy?: string;
 }
 
 export interface FollowerPoint {
