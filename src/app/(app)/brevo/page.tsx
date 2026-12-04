@@ -6,6 +6,7 @@ import { Button, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import type { BrevoCampaign, BrevoCampaignDetail, BrevoLive, BrevoResult } from "@/lib/server/brevo-api";
+import { BrevoPlanSheet } from "./plan-sheet";
 
 type Cell = string | number;
 interface Col {
@@ -187,6 +188,7 @@ export default function BrevoPage() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const [open, setOpen] = useState<number | null>(null);
+  const [view, setView] = useState<"data" | "plan">("data");
 
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
@@ -256,8 +258,13 @@ export default function BrevoPage() {
     <>
       <PageHeader
         title="Brevo"
-        description="Everything Brevo shares with the dashboard, read live and shown as sheets: campaigns, contacts, lists, segments, templates, senders, transactional email and more. Click a heading to sort."
+        description={
+          view === "plan"
+            ? "Plan the team's email sends in a sheet: date, campaign, subject, audience, owner and status. Link a row to its Brevo campaign number to see how it did."
+            : "Everything Brevo shares with the dashboard, read live and shown as sheets: campaigns, contacts, lists, segments, templates, senders, transactional email and more. Click a heading to sort."
+        }
         actions={
+          view === "plan" ? undefined : (
           <>
             <input
               value={q}
@@ -285,9 +292,33 @@ export default function BrevoPage() {
               <Download className="size-4" /> CSV
             </Button>
           </>
+          )
         }
       />
 
+      <div role="tablist" aria-label="Brevo views" className="mb-4 inline-flex overflow-hidden rounded-[4px] border-2 border-ink">
+        {(
+          [
+            ["data", "Live Brevo data"],
+            ["plan", "Planning calendar"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={view === id}
+            onClick={() => setView(id)}
+            className={cn("px-4 py-1.5 text-[13px] font-bold", view === id ? "bg-brand text-white" : "bg-surface hover:bg-surface-2")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === "plan" ? (
+        <BrevoPlanSheet listNames={data?.lists.map((l) => l.name) ?? []} campaigns={data?.campaigns ?? []} />
+      ) : (
+      <>
       {res && !res.configured && (
         <div className="mb-3 rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-[13px] text-ink">
           <p className="font-bold">Brevo is not connected yet.</p>
@@ -419,6 +450,8 @@ export default function BrevoPage() {
       )}
 
       {open && data && <CampaignPanel id={open} data={data} onClose={() => setOpen(null)} />}
+      </>
+      )}
     </>
   );
 }
