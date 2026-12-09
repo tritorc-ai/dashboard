@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Table2, Trash2, Upload } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Download, Table2, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { CalKind, CalRecord } from "@/lib/cal";
@@ -532,7 +532,7 @@ export const frame = "overflow-hidden rounded-xl border-2 border-ink bg-surface 
 
 /* ------------------------------------------------------------------ CSV import */
 
-export type ImportField = { key: string; label: string; /** other header names accepted for this column */ aliases?: string[]; /** several values in one cell (comma, semicolon or + between them) */ multi?: boolean; /** turn the cell into a date (yyyy-mm-dd) */ date?: boolean };
+export type ImportField = { key: string; label: string; /** other header names accepted for this column */ aliases?: string[]; /** several values in one cell (comma, semicolon or + between them) */ multi?: boolean; /** turn the cell into a date (yyyy-mm-dd) */ date?: boolean; /** sample value for the template file */ example?: string };
 type Rec = Record<string, string | string[]>;
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -555,7 +555,7 @@ export function toIsoDate(raw: string): string {
 }
 
 /** Import rows from a CSV file (the same columns the CSV button exports). `onRows` saves them; the message shows how many went in. */
-export function ImportCsv({ fields, onRows, disabled, label = "Import CSV" }: { fields: ImportField[]; onRows: (rows: Rec[]) => Promise<void>; disabled?: boolean; label?: string }) {
+export function ImportCsv({ fields, onRows, disabled, label = "Import CSV", notesKey, templateName = "calendar" }: { fields: ImportField[]; onRows: (rows: Rec[]) => Promise<void>; disabled?: boolean; label?: string; /** field that receives the content of columns we do not know, so nothing is lost */ notesKey?: string; templateName?: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -567,18 +567,39 @@ export function ImportCsv({ fields, onRows, disabled, label = "Import CSV" }: { 
       if (/\.xlsx?$/i.test(file.name)) throw new Error("Save the sheet as CSV first (File > Save as > CSV), then import it.");
       const { parseCsv } = await import("@/lib/csv");
       const table = parseCsv(await file.text());
-      if (table.length < 2) throw new Error("The file has no rows under the header line.");
+      if (!table.length) throw new Error("The file is empty.");
       const heads = table[0].map(norm);
       const at = new Map<string, number>();
+      const taken = new Set<number>();
+      const claim = (f: ImportField, i: number) => {
+        at.set(f.key, i);
+        taken.add(i);
+      };
+      // exact header names first, then headers that contain (or are contained in) a known name
       for (const f of fields) {
         const names = [f.label, f.key, ...(f.aliases ?? [])].map(norm);
-        const i = heads.findIndex((h) => names.includes(h));
-        if (i >= 0) at.set(f.key, i);
+        const i = heads.findIndex((h, k) => !taken.has(k) && names.includes(h));
+        if (i >= 0) claim(f, i);
       }
-      if (!at.size) throw new Error(`No known columns found. The first line should have headers such as: ${fields.slice(0, 4).map((f) => f.label).join(", ")}.`);
+      for (const f of fields) {
+        if (at.has(f.key)) continue;
+        const names = [f.label, f.key, ...(f.aliases ?? [])].map(norm).filter((n) => n.length > 2);
+        const i = heads.findIndex((h, k) => h.length > 2 && !taken.has(k) && names.some((n) => h.includes(n) || n.includes(h)));
+        if (i >= 0) claim(f, i);
+      }
+      // no header we recognise: treat the file as having no header line and read the columns in template order
+      let body = table.slice(1);
+      let headerless = false;
+      if (!at.size) {
+        headerless = true;
+        body = table;
+        fields.forEach((f, i) => i < table[0].length && claim(f, i));
+      }
+      const extraCols = table[0].map((_, i) => i).filter((i) => !taken.has(i) && table[0][i].trim());
+      const notes = notesKey ? fields.find((f) => f.key === notesKey) : undefined;
       const out: Rec[] = [];
       let badDates = 0;
-      for (const line of table.slice(1)) {
+      for (const line of body) {
         const rec: Rec = {};
         for (const f of fields) {
           const i = at.get(f.key);
@@ -589,14 +610,19 @@ export function ImportCsv({ fields, onRows, disabled, label = "Import CSV" }: { 
             rec[f.key] = d;
           } else rec[f.key] = f.multi ? raw.split(/[,;+|]/).map((x) => x.trim()).filter(Boolean) : raw;
         }
+        if (notes && !headerless) {
+          const extra = extraCols.map((i) => ((line[i] ?? "").trim() ? `${table[0][i].trim()}: ${(line[i] ?? "").trim()}` : "")).filter(Boolean);
+          if (extra.length) rec[notes.key] = [rec[notes.key], ...extra].filter(Boolean).join(" | ");
+        }
         if (Object.values(rec).some((v) => (Array.isArray(v) ? v.length : v))) out.push(rec);
       }
       if (!out.length) throw new Error("No usable rows found.");
       await onRows(out);
-      const ignored = table[0].filter((_, i) => ![...at.values()].includes(i) && table[0][i].trim());
+      const extraNames = headerless ? [] : extraCols.map((i) => table[0][i].trim());
+      const missing = headerless ? [] : fields.filter((f) => !at.has(f.key)).map((f) => f.label);
       setMsg({
         ok: true,
-        text: `Imported ${out.length} row${out.length === 1 ? "" : "s"}.${badDates ? ` ${badDates} date${badDates === 1 ? "" : "s"} could not be read and were left blank.` : ""}${ignored.length ? ` Ignored columns: ${ignored.join(", ")}.` : ""}`,
+        text: `Imported ${out.length} row${out.length === 1 ? "" : "s"}.${headerless ? " No header line was recognised, so columns were read in template order." : ""}${badDates ? ` ${badDates} date${badDates === 1 ? "" : "s"} could not be read and were left blank.` : ""}${extraNames.length ? (notes ? ` Extra columns saved into ${notes.label}: ` : " Ignored columns: ") + extraNames.join(", ") + "." : ""}${missing.length ? ` Not in the file (left empty): ${missing.join(", ")}.` : ""}`,
       });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error && e.message ? e.message : "Import failed." });
@@ -605,8 +631,16 @@ export function ImportCsv({ fields, onRows, disabled, label = "Import CSV" }: { 
     }
   };
 
+  const template = async () => {
+    const { downloadCsv, toCsv } = await import("@/lib/csv");
+    downloadCsv(`tritorc-${templateName}-template.csv`, toCsv(fields.map((f) => f.label), [fields.map((f) => f.example ?? "")]));
+  };
+
   return (
     <>
+      <button type="button" onClick={() => void template()} title="Download a CSV with the columns this calendar expects" className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold shadow-[2px_2px_0_var(--ink)] hover:-translate-x-px hover:-translate-y-px">
+        <Download className="size-4" /> Template
+      </button>
       <label className={cn("inline-flex h-8 items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold shadow-[2px_2px_0_var(--ink)]", disabled || busy ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:-translate-x-px hover:-translate-y-px")}>
         <Upload className="size-4" /> {busy ? "Importing…" : label}
         <input

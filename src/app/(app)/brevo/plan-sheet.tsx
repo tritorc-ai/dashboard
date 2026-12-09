@@ -132,17 +132,19 @@ export function BrevoPlanSheet({ listNames, campaigns }: { listNames: string[]; 
           <ArrowDownAZ className="size-4" /> Sort by date
         </Button>
         <ImportCsv
+          templateName="brevo-plan"
+          notesKey="notes"
           fields={[
-            { key: "date", label: "Send date", aliases: ["Date"], date: true },
-            { key: "time", label: "Send time", aliases: ["Time"] },
-            { key: "name", label: "Campaign name", aliases: ["Name", "Campaign"] },
-            { key: "subject", label: "Subject line", aliases: ["Subject"] },
-            { key: "audience", label: "Audience (list / segment)", aliases: ["Audience", "List"] },
-            { key: "type", label: "Type" },
-            { key: "owner", label: "Owner" },
-            { key: "status", label: "Status" },
-            { key: "campaignId", label: "Brevo campaign #", aliases: ["Campaign id", "Brevo id"] },
-            { key: "notes", label: "Notes" },
+            { key: "date", label: "Send date", aliases: ["Date"], date: true, example: "2026-12-12" },
+            { key: "time", label: "Send time", aliases: ["Time"], example: "10:30" },
+            { key: "name", label: "Campaign name", aliases: ["Name", "Campaign"], example: "December product update" },
+            { key: "subject", label: "Subject line", aliases: ["Subject"], example: "What is new at Tritorc" },
+            { key: "audience", label: "Audience (list / segment)", aliases: ["Audience", "List"], example: "All customers" },
+            { key: "type", label: "Type", example: "Promotional" },
+            { key: "owner", label: "Owner", example: "Rahul" },
+            { key: "status", label: "Status", example: "Idea" },
+            { key: "campaignId", label: "Brevo campaign #", aliases: ["Campaign id", "Brevo id"], example: "" },
+            { key: "notes", label: "Notes", example: "" },
           ]}
           onRows={async (list) => {
             for (const r of list) {

@@ -114,12 +114,14 @@ export default function FestivalsPage() {
             </label>
             {canEdit && (
               <ImportCsv
+                templateName="festival-calendar"
+                notesKey="note"
                 fields={[
-                  { key: "date", label: "Date", date: true },
-                  { key: "name", label: "Festival", aliases: ["Festival / occasion", "Occasion", "Name"] },
-                  { key: "country", label: "Country" },
-                  { key: "kind", label: "Type" },
-                  { key: "note", label: "Note", aliases: ["Note / post idea"] },
+                  { key: "date", label: "Date", date: true, example: "2027-03-14" },
+                  { key: "name", label: "Festival", aliases: ["Festival / occasion", "Occasion", "Name"], example: "Holi" },
+                  { key: "country", label: "Country", example: "India" },
+                  { key: "kind", label: "Type", example: "Public holiday" },
+                  { key: "note", label: "Note", aliases: ["Note / post idea"], example: "Greeting post" },
                 ]}
                 onRows={async (list) => {
                   for (const r of list) await custom.add({ ...r, kind: r.kind || "Company / industry" });

@@ -80,14 +80,16 @@ export default function ContentCalendarPage() {
             <ViewToggle view={view} onChange={setView} />
             {canEdit && (
               <ImportCsv
+                templateName="content-calendar"
+                notesKey="notes"
                 fields={[
-                  { key: "date", label: "Date", aliases: ["Publish date"], date: true },
-                  { key: "title", label: "Title", aliases: ["Title / topic", "Topic"] },
-                  { key: "type", label: "Type" },
-                  { key: "owner", label: "Owner", aliases: ["Writer", "Writer / owner"] },
-                  { key: "status", label: "Status" },
-                  { key: "link", label: "Link", aliases: ["Draft / live link"] },
-                  { key: "notes", label: "Notes" },
+                  { key: "date", label: "Date", aliases: ["Publish date"], date: true, example: "2026-12-15" },
+                  { key: "title", label: "Title", aliases: ["Title / topic", "Topic"], example: "Hot tapping explained" },
+                  { key: "type", label: "Type", example: "Blog" },
+                  { key: "owner", label: "Owner", aliases: ["Writer", "Writer / owner"], example: "Priya" },
+                  { key: "status", label: "Status", example: "Idea" },
+                  { key: "link", label: "Link", aliases: ["Draft / live link"], example: "https://..." },
+                  { key: "notes", label: "Notes", example: "Keywords, audience" },
                 ]}
                 onRows={async (list) => {
                   for (const r of list) await cal.add({ ...r, type: r.type || (tab !== ALL ? tab : "Blog"), status: r.status || "Idea" });

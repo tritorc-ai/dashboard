@@ -205,14 +205,15 @@ export default function PlanningCalendarPage() {
             )}
             {canEdit && (
               <ImportCsv
+                templateName="planning-calendar"
                 fields={[
-                  { key: "date", label: "Date", date: true },
-                  { key: "topic", label: "Topic", aliases: ["Idea", "Title"] },
-                  { key: "format", label: "Format" },
-                  { key: "platforms", label: "Platform", aliases: ["Platforms", "Medium"], multi: true },
-                  { key: "status", label: "Status" },
-                  { key: "docLink", label: "Document link", aliases: ["Doc link"] },
-                  { key: "refLink", label: "Reference links", aliases: ["Reference link", "Reference"] },
+                  { key: "date", label: "Date", date: true, example: "2026-12-10" },
+                  { key: "topic", label: "Topic", aliases: ["Idea", "Title"], example: "Torque wrench safety tips" },
+                  { key: "format", label: "Format", example: "Carousel" },
+                  { key: "platforms", label: "Platform", aliases: ["Platforms", "Medium"], multi: true, example: "Instagram, Facebook" },
+                  { key: "status", label: "Status", example: "Planned" },
+                  { key: "docLink", label: "Document link", aliases: ["Doc link"], example: "https://docs.google.com/..." },
+                  { key: "refLink", label: "Reference links", aliases: ["Reference link", "Reference"], example: "https://..." },
                 ]}
                 onRows={async (list) => {
                   for (const r of list) await plan.add({ ...r, status: r.status || "Planned", platforms: (r.platforms as string[]).length ? r.platforms : ["LinkedIn"] });
