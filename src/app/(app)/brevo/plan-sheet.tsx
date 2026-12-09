@@ -8,7 +8,6 @@ import { downloadCsv, toCsv } from "@/lib/csv";
 import { PLAN_STATUSES, PLAN_TYPES, type BrevoPlanRow } from "@/lib/brevo-plan";
 import type { BrevoCampaign } from "@/lib/server/brevo-api";
 
-const ALL = "All";
 const COLS: { key: keyof BrevoPlanRow | "inBrevo"; label: string; width: string }[] = [
   { key: "date", label: "Send date", width: "w-36" },
   { key: "time", label: "Send time", width: "w-28" },
@@ -36,9 +35,12 @@ const cell =
 const letter = (i: number) => String.fromCharCode(65 + i);
 const fmt = (d: string) => (d ? d.slice(0, 10).split("-").reverse().join("-") : "");
 
+/** Rows of any older type (Newsletter, Follow-up...) stay visible under Promotional. */
+const inSheet = (r: { type: string }, sheet: string) => (sheet === PLAN_TYPES[0] ? r.type !== PLAN_TYPES[1] : r.type === sheet);
+
 export function BrevoPlanSheet({ listNames, campaigns }: { listNames: string[]; campaigns: BrevoCampaign[] }) {
   const [rows, setRows] = useState<BrevoPlanRow[] | null>(null);
-  const [sheet, setSheet] = useState(ALL);
+  const [sheet, setSheet] = useState(PLAN_TYPES[0]);
   const [q, setQ] = useState("");
   const [err, setErr] = useState("");
 
@@ -75,7 +77,7 @@ export function BrevoPlanSheet({ listNames, campaigns }: { listNames: string[]; 
     void save(id, patch);
   };
   const add = async () => {
-    const row = await api("POST", { status: sheet === ALL ? PLAN_STATUSES[0] : sheet });
+    const row = await api("POST", { status: PLAN_STATUSES[0], type: sheet });
     setRows((rs) => [...(rs ?? []), row]);
   };
   const remove = async (r: BrevoPlanRow) => {
@@ -94,21 +96,21 @@ export function BrevoPlanSheet({ listNames, campaigns }: { listNames: string[]; 
   };
 
   const counts = useMemo(() => {
-    const m = new Map<string, number>([[ALL, rows?.length ?? 0]]);
-    PLAN_STATUSES.forEach((s) => m.set(s, rows?.filter((r) => r.status === s).length ?? 0));
+    const m = new Map<string, number>();
+    PLAN_TYPES.forEach((s) => m.set(s, rows?.filter((r) => inSheet(r, s)).length ?? 0));
     return m;
   }, [rows]);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return (rows ?? []).filter(
-      (r) => (sheet === ALL || r.status === sheet) && (!needle || [r.name, r.subject, r.audience, r.owner, r.notes, r.type].join(" ").toLowerCase().includes(needle)),
+      (r) => inSheet(r, sheet) && (!needle || [r.name, r.subject, r.audience, r.owner, r.notes, r.type].join(" ").toLowerCase().includes(needle)),
     );
   }, [rows, sheet, q]);
 
   const exportCsv = () =>
     downloadCsv(
-      `tritorc-brevo-plan-${sheet === ALL ? "all" : sheet.toLowerCase().replace(/\s+/g, "-")}.csv`,
+      `tritorc-brevo-plan-${sheet.toLowerCase().replace(/\s+/g, "-")}.csv`,
       toCsv(
         COLS.filter((c) => c.key !== "inBrevo").map((c) => c.label),
         shown.map((r) => COLS.filter((c) => c.key !== "inBrevo").map((c) => r[c.key as keyof BrevoPlanRow])),
@@ -237,7 +239,7 @@ export function BrevoPlanSheet({ listNames, campaigns }: { listNames: string[]; 
                 <td className="sticky left-0 border border-line bg-surface-2" />
                 <td colSpan={COLS.length + 1} className="border border-line p-0">
                   <button type="button" onClick={() => void add()} className="w-full px-3 py-2 text-left text-[13px] text-muted hover:bg-surface-2 hover:text-ink">
-                    + Add row{sheet !== ALL ? ` (${sheet})` : ""}
+                    + Add row{` (${sheet})`}
                   </button>
                 </td>
               </tr>
@@ -245,8 +247,8 @@ export function BrevoPlanSheet({ listNames, campaigns }: { listNames: string[]; 
           </table>
         </div>
 
-        <div role="tablist" aria-label="Plan status" className="flex overflow-x-auto border-t-2 border-ink bg-surface-2">
-          {[ALL, ...PLAN_STATUSES].map((name) => {
+        <div role="tablist" aria-label="Plan type" className="flex overflow-x-auto border-t-2 border-ink bg-surface-2">
+          {PLAN_TYPES.map((name) => {
             const on = sheet === name;
             const n = counts.get(name) ?? 0;
             return (

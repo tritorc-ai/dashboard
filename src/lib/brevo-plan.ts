@@ -20,4 +20,5 @@ export interface BrevoPlanRow {
 export const PLAN_FIELDS = ["date", "time", "name", "subject", "audience", "type", "owner", "status", "campaignId", "notes"] as const;
 
 export const PLAN_STATUSES = ["Idea", "Drafting", "In review", "Approved", "Scheduled in Brevo", "Sent", "Cancelled"];
-export const PLAN_TYPES = ["Newsletter", "Promotional", "Outreach", "Follow-up", "Event invite", "Webinar invite", "Announcement", "Other"];
+/** The plan has two sheets. */
+export const PLAN_TYPES = ["Promotional", "Outreach"];
