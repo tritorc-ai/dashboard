@@ -34,8 +34,13 @@ else
   chown -R "$USER_":"$USER_" "$APP"
 fi
 
-# 3. environment (values come from the SEO dashboard's env file on this server)
+# 3. environment. The keys managed here come from the SEO dashboard's env file on this server. Any other line already in
+# social.env (YouTube, Meta, Meta Ads, Brevo ... added by hand) is kept, so re-running this script never wipes a key.
 get() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2- || true; }
+KEEP=""
+if [ -f "$ENV_FILE" ]; then
+  KEEP="$(grep -Ev '^(MONGODB_URI|MONGODB_DB|GA4_PROPERTY_ID|GA4_KEY_FILE|PORT|HOSTNAME|NODE_ENV)=|^[[:space:]]*$' "$ENV_FILE" || true)"
+fi
 {
   echo "MONGODB_URI=$(get MONGODB_URI)"
   echo "MONGODB_DB=tritorc_social"
@@ -44,6 +49,7 @@ get() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2- || true; }
   echo "PORT=$PORT"
   echo "HOSTNAME=127.0.0.1"
   echo "NODE_ENV=production"
+  if [ -n "$KEEP" ]; then echo "$KEEP"; fi
 } > "$ENV_FILE"
 chown root:"$USER_" "$ENV_FILE"; chmod 640 "$ENV_FILE"
 
