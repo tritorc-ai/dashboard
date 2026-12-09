@@ -5,6 +5,8 @@ import { ExternalLink } from "lucide-react";
 import { Badge, Button, Drawer, PlatformTag, Select } from "@/components/ui";
 import { useData } from "@/components/data-provider";
 import { CATEGORIES, OBJECTIVES, PRODUCTS } from "@/lib/sample-data";
+import { STAGES, stageOf } from "@/lib/funnel";
+import type { FunnelStage } from "@/lib/types";
 import {
   avg,
   engagementRate,
@@ -165,6 +167,19 @@ function PostPanel({ id, onClose }: { id: string | null; onClose: () => void }) 
                   onChange={(e) => updatePost(post.id, { objective: e.target.value as typeof post.objective })}
                 >
                   {OBJECTIVES.map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </Select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs text-muted">Funnel stage</span>
+                <Select
+                  className="w-full"
+                  value={post.stage ?? ""}
+                  onChange={(e) => updatePost(post.id, { stage: (e.target.value || undefined) as FunnelStage | undefined })}
+                >
+                  <option value="">Auto ({stageOf({ ...post, stage: undefined })})</option>
+                  {STAGES.map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </Select>
