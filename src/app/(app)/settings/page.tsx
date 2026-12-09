@@ -1,5 +1,6 @@
 "use client";
 
+import { useCal } from "@/components/cal-ui";
 import { useState } from "react";
 import { CircleDot, FileUp, RefreshCw, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Empty, PageHeader, PlatformTag } from "@/components/ui";
@@ -23,7 +24,8 @@ const CONNECTIONS = [
 ];
 
 export default function SettingsPage() {
-  const { ds, setTarget, hasLocalChanges, resetLocalChanges, reload, syncing } = useData();
+  const { ds, setTarget, hasLocalChanges, resetLocalChanges, reload, syncing, hiddenPosts, restorePost } = useData();
+  const hiddenOther = useCal("hidden");
   const [account, setAccount] = useState("tritorc-main");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -216,6 +218,26 @@ export default function SettingsPage() {
                 />
               </li>
             ))}
+          </ul>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader title="Removed items" />
+          <p className="text-sm text-muted">Posts and festivals removed with the bin icon. They stay out of every chart and calendar until you restore them here.</p>
+          <ul className="mt-3 space-y-1.5">
+            {hiddenPosts.map((h) => (
+              <li key={`p-${h.id}`} className="flex items-center justify-between gap-3 text-sm">
+                <span className="truncate">Post: {h.label || h.id}</span>
+                <Button size="sm" onClick={() => void restorePost(h.id)}>Restore</Button>
+              </li>
+            ))}
+            {(hiddenOther.rows ?? []).filter((r) => r.id.startsWith("fest:")).map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3 text-sm">
+                <span className="truncate">Festival: {String(r.label)}</span>
+                <Button size="sm" onClick={() => void hiddenOther.remove(r.id)}>Restore</Button>
+              </li>
+            ))}
+            {!hiddenPosts.length && !(hiddenOther.rows ?? []).some((r) => r.id.startsWith("fest:")) && <Empty>Nothing removed.</Empty>}
           </ul>
         </Card>
 

@@ -1,111 +1,191 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Plus, Trash2 } from "lucide-react";
-import { Button, PageHeader, PlatformDot } from "@/components/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Plus } from "lucide-react";
+import { Button, PageHeader } from "@/components/ui";
 import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useData } from "@/components/data-provider";
+import { FestivalStrip } from "@/components/festival-strip";
+import { Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, platformTone, statusTone, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow } from "@/components/cal-ui";
 import { useDashboard } from "@/lib/use-dashboard";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { fmtNum, ymd } from "@/lib/metrics";
-import { PLATFORMS, type Platform } from "@/lib/types";
+import { BASE_MEDIA, META, PLAN_FORMATS, PLAN_STATUS } from "@/lib/cal";
 import { cn } from "@/lib/cn";
 
 const ALL = "All";
-const HEAD = ["Date", "Day", "Status", "Platform", "Account", "Title / caption", "Format", "Engagements", "Link"];
-const WIDTH = ["w-36", "w-16", "w-28", "w-36", "w-48", "w-96", "w-28", "w-28", "w-20"];
-const cell =
-  "block w-full min-w-0 bg-transparent px-2 py-1.5 text-[13px] outline-none focus:bg-[#fff8c5] focus:text-[#111] focus:ring-2 focus:ring-inset focus:ring-brand";
-const ro = "block px-2 py-1.5 text-[13px]";
-const letter = (i: number) => String.fromCharCode(65 + i);
-const dmy = (k: string) => k.split("-").reverse().join("-");
-const weekday = (k: string) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" });
+const META_TAB = "Meta";
+const arr = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v] : []);
+const inTab = (platforms: string[], tab: string) => tab === ALL || (tab === META_TAB ? platforms.some((p) => META.includes(p)) : platforms.includes(tab));
 
-interface Row {
-  key: string;
-  date: string;
-  status: "Published" | "Planned" | "No post";
-  platform: Platform | "";
-  account: string;
-  title: string;
-  format: string;
-  engagements: number | null;
-  url: string;
-  postId?: string;
-  plannedId?: string;
-}
-
-export default function CalendarPage() {
+export default function PlanningCalendarPage() {
   const { ds, d } = useDashboard();
-  const { planned, addPlanned, removePlanned, updatePlanned } = useData();
+  const { planned, removePlanned, hidePost } = useData();
   const drawer = usePostDrawer();
+  const plan = useCal("plan");
+  const media = useCal("media");
+  const { isAdmin, canEdit } = useMe();
+  const [view, setView] = useView();
 
   const today = useMemo(() => d?.today ?? new Date(), [d?.today]);
   const [cursor, setCursor] = useState(() => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)));
-  const [sheet, setSheet] = useState(ALL);
+  const [tab, setTab] = useState(ALL);
   const [empty, setEmpty] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [newMedium, setNewMedium] = useState("");
+  const month = monthKey(cursor);
+  const todayKey = ymd(today);
 
-  const month = ymd(cursor).slice(0, 7);
-  const accounts = useMemo(() => Object.fromEntries((ds?.accounts ?? []).map((a) => [a.id, a.name])), [ds]);
+  const custom = useMemo(() => (media.rows ?? []).map((r) => ({ id: r.id, name: String(r.name) })), [media.rows]);
+  const platformOptions = useMemo(() => [...BASE_MEDIA, ...custom.map((c) => c.name)], [custom]);
+  const tabs = useMemo(() => [ALL, "LinkedIn", META_TAB, "YouTube", "WhatsApp channel", ...custom.map((c) => c.name)], [custom]);
 
-  const rows = useMemo<Row[]>(() => {
+  // plans that were kept in this browser before the calendar was shared: move them over once
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current || plan.rows === null || plan.rows.length || !planned.length) return;
+    moved.current = true;
+    void (async () => {
+      for (const p of planned) {
+        await plan.add({ date: p.date, topic: p.title, platforms: [p.platform], status: "Planned" });
+        removePlanned(p.id);
+      }
+    })();
+  }, [plan, planned, removePlanned]);
+
+  const rows = useMemo<SheetRow[]>(() => {
     if (!d) return [];
-    const out: Row[] = [];
+    const out: (SheetRow & { date: string })[] = [];
     for (const p of d.matching) {
       const date = p.publishedAt.slice(0, 10);
       if (!date.startsWith(month)) continue;
+      const platforms = [p.platform];
+      if (!inTab(platforms, tab)) continue;
       out.push({
-        key: p.id,
+        id: `post-${p.id}`,
         date,
-        status: "Published",
-        platform: p.platform,
-        account: accounts[p.accountId] ?? "",
-        title: p.caption.replace(/\s+/g, " ").trim(),
-        format: p.format,
-        engagements: (p.likes || 0) + (p.comments || 0) + (p.shares || 0) + (p.saves || 0),
-        url: p.url && p.url !== "#" ? p.url : "",
-        postId: p.id,
+        readOnly: true,
+        badge: "Live",
+        onOpen: () => drawer.open(p.id),
+        openKey: "topic",
+        values: {
+          date,
+          topic: p.caption.replace(/\s+/g, " ").trim(),
+          format: p.format,
+          platforms,
+          status: "Published",
+          engagements: String(fmtNum((p.likes || 0) + (p.comments || 0) + (p.shares || 0) + (p.saves || 0))),
+          docLink: "",
+          refLink: p.url && p.url !== "#" ? p.url : "",
+        },
       });
     }
-    for (const p of planned) {
-      if (!p.date.startsWith(month) && p.date) continue;
-      out.push({ key: p.id, date: p.date, status: "Planned", platform: p.platform, account: "", title: p.title, format: "", engagements: null, url: "", plannedId: p.id });
+    for (const r of plan.rows ?? []) {
+      const date = String(r.date ?? "");
+      if (date && !date.startsWith(month)) continue;
+      const platforms = arr(r.platforms);
+      if (!inTab(platforms, tab)) continue;
+      out.push({ id: r.id, date, values: { date, topic: String(r.topic ?? ""), format: String(r.format ?? ""), platforms, status: String(r.status ?? ""), engagements: "", docLink: String(r.docLink ?? ""), refLink: String(r.refLink ?? "") } });
     }
-    if (empty) {
+    if (empty && tab === ALL) {
       const have = new Set(out.map((r) => r.date));
       const last = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
       for (let day = 1; day <= last; day++) {
         const date = `${month}-${String(day).padStart(2, "0")}`;
-        if (!have.has(date) && date <= ymd(today)) out.push({ key: `e-${date}`, date, status: "No post", platform: "", account: "", title: "", format: "", engagements: null, url: "" });
+        if (!have.has(date) && date <= todayKey) out.push({ id: `e-${date}`, date, readOnly: true, values: { date, topic: "No post this day", format: "", platforms: [], status: "No post", engagements: "", docLink: "", refLink: "" } });
       }
     }
-    return out.sort((a, b) => a.date.localeCompare(b.date) || a.status.localeCompare(b.status));
-  }, [d, planned, month, empty, cursor, today, accounts]);
+    return out.sort((a, b) => a.date.localeCompare(b.date) || (a.readOnly ? 1 : 0) - (b.readOnly ? 1 : 0));
+  }, [d, plan.rows, month, tab, empty, cursor, todayKey, drawer]);
 
   const counts = useMemo(() => {
     const m = new Map<string, number>();
-    rows.filter((r) => r.status !== "No post").forEach((r) => m.set(r.platform, (m.get(r.platform) ?? 0) + 1));
+    const all: string[][] = [];
+    for (const p of d?.matching ?? []) if (p.publishedAt.startsWith(month)) all.push([p.platform]);
+    for (const r of plan.rows ?? []) if (!r.date || String(r.date).startsWith(month)) all.push(arr(r.platforms));
+    for (const t of tabs) m.set(t, all.filter((p) => inTab(p, t)).length);
     return m;
-  }, [rows]);
-  const shown = rows.filter((r) => sheet === ALL || r.platform === sheet || (r.status === "No post" && sheet === ALL));
+  }, [d, plan.rows, month, tabs]);
 
   if (!ds || !d) return <PageLoading />;
-  const label = cursor.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
-  const shift = (n: number) => setCursor(new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + n, 1)));
-  const published = rows.filter((r) => r.status === "Published").length;
 
-  const add = () => {
-    const inThisMonth = ymd(today).startsWith(month);
-    addPlanned({ date: inThisMonth ? ymd(today) : `${month}-01`, platform: sheet !== ALL ? (sheet as Platform) : "LinkedIn", title: "" });
+  const cols: Column[] = [
+    { key: "date", label: "Date", width: "w-40", type: "date" },
+    { key: "day", label: "Day", width: "w-32", type: "day" },
+    { key: "topic", label: "Topic", width: "w-96", type: "long", placeholder: "Idea or title" },
+    { key: "format", label: "Format", width: "w-44", type: "select", options: PLAN_FORMATS },
+    { key: "platforms", label: "Platform", width: "w-64", type: "multi", options: platformOptions },
+    { key: "status", label: "Status", width: "w-36", type: "status", options: PLAN_STATUS },
+    { key: "engagements", label: "Engagements", width: "w-32", type: "static" },
+    { key: "docLink", label: "Document link", width: "w-44", type: "link" },
+    { key: "refLink", label: "Reference links", width: "w-44", type: "link" },
+  ];
+
+  const add = async (date?: string) => {
+    if (adding) return;
+    setAdding(true);
+    try {
+      const inThis = todayKey.startsWith(month);
+      await plan.add({
+        date: date ?? (inThis ? todayKey : `${month}-01`),
+        topic: "",
+        format: "",
+        platforms: tab === META_TAB ? META : tab !== ALL ? [tab] : ["LinkedIn"],
+        status: "Planned",
+      });
+    } catch {
+      /* the message is shown below */
+    } finally {
+      setAdding(false);
+    }
   };
+
+  const remove = async (row: SheetRow) => {
+    if (row.id.startsWith("post-")) {
+      const id = row.id.slice(5);
+      if (!confirm("Remove this published post from the whole dashboard (every chart and total)?\n\nIt stays removed after each sync. You can bring it back in Settings > Removed items.")) return;
+      await hidePost(id, String(row.values.topic));
+      return;
+    }
+    if (!confirm(`Delete this planned row${row.values.topic ? `: "${String(row.values.topic).slice(0, 40)}"` : ""}?`)) return;
+    await plan.remove(row.id);
+  };
+
+  const addMedium = async () => {
+    const name = newMedium.trim();
+    if (!name) return;
+    try {
+      await media.add({ name });
+      setNewMedium("");
+      setTab(name);
+    } catch {
+      /* shown below */
+    }
+  };
+  const activeCustom = custom.find((c) => c.name === tab);
+
+  const items: MonthItem[] = rows
+    .filter((r) => r.values.status !== "No post")
+    .map((r) => {
+      const platforms = arr(r.values.platforms);
+      const label = [platforms.map((p) => (p === "Instagram" ? "IG" : p === "Facebook" ? "FB" : p === "LinkedIn" ? "LI" : p === "YouTube" ? "YT" : p)).join("+"), String(r.values.topic) || "Untitled"].filter(Boolean).join(" · ");
+      return {
+        id: r.id,
+        date: String(r.values.date),
+        label: (r.readOnly ? "✓ " : "") + label,
+        title: `${String(r.values.topic)} — ${platforms.join(", ")} (${String(r.values.status)})`,
+        tone: r.readOnly ? "green" : statusTone(String(r.values.status)) === "gray" ? platformTone(platforms[0] ?? "") : statusTone(String(r.values.status)),
+        onClick: r.onOpen ?? (() => setView("sheet")),
+      };
+    });
 
   const exportCsv = () =>
     downloadCsv(
       `tritorc-planning-calendar-${month}.csv`,
       toCsv(
-        HEAD,
-        shown.map((r) => [r.date, weekday(r.date), r.status, r.platform, r.account, r.title, r.format, r.engagements ?? "", r.url]),
+        ["Date", "Day", "Topic", "Format", "Platform", "Status", "Engagements", "Document link", "Reference links"],
+        rows.map((r) => [String(r.values.date), weekdayLong(String(r.values.date)), String(r.values.topic), String(r.values.format), arr(r.values.platforms).join(", "), String(r.values.status), String(r.values.engagements), String(r.values.docLink), String(r.values.refLink)]),
       ),
     );
 
@@ -113,167 +193,88 @@ export default function CalendarPage() {
     <>
       <PageHeader
         title="Planning calendar"
-        description="One row per post for the month: published posts for the selected accounts (from the live data) and the posts you plan. Edit the Planned rows; Published rows follow the data."
+        description="What we plan to post and what went out, one row per post. Published posts follow the live data; planned rows are shared with the whole team. Instagram and Facebook sit together under Meta: pick either or both in the Platform dropdown."
         actions={
           <>
-            <div className="flex items-center gap-1">
-              <Button size="sm" onClick={() => shift(-1)} aria-label="Previous month">
-                <ChevronLeft className="size-4" />
-              </Button>
-              <span className="min-w-32 text-center text-[13px] font-bold">{label}</span>
-              <Button size="sm" onClick={() => shift(1)} aria-label="Next month">
-                <ChevronRight className="size-4" />
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setCursor(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)))}>
-                Today
-              </Button>
-            </div>
-            <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold">
-              <input type="checkbox" checked={empty} onChange={(e) => setEmpty(e.target.checked)} /> Show days with no post
-            </label>
-            <Button size="sm" onClick={exportCsv} disabled={!shown.length}>
+            <MonthNav cursor={cursor} onChange={setCursor} today={today} />
+            <ViewToggle view={view} onChange={setView} />
+            {view === "sheet" && (
+              <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold">
+                <input type="checkbox" checked={empty} onChange={(e) => setEmpty(e.target.checked)} /> Days with no post
+              </label>
+            )}
+            <Button size="sm" onClick={exportCsv} disabled={!rows.length}>
               <Download className="size-4" /> CSV
             </Button>
-            <Button size="sm" variant="primary" onClick={add}>
-              <Plus className="size-4" /> Plan a post
-            </Button>
+            {canEdit && (
+              <Button size="sm" variant="primary" onClick={() => void add()} disabled={adding}>
+                <Plus className="size-4" /> Plan a post
+              </Button>
+            )}
           </>
         }
       />
+      <FestivalStrip />
+      {(plan.err || media.err) && (
+        <p role="alert" className="mb-3 text-sm text-bad">
+          {plan.err || media.err}
+        </p>
+      )}
 
-      <div className="overflow-hidden rounded-[4px] border-2 border-ink bg-surface shadow-[var(--shadow)]">
-        <div className="max-h-[68vh] overflow-auto">
-          <table className="w-max min-w-full border-collapse text-left">
-            <thead className="sticky top-0 z-10">
-              <tr className="bg-surface-2 text-center text-[11px] font-semibold text-muted">
-                <th className="sticky left-0 z-20 w-12 border border-line bg-surface-2" />
-                {HEAD.map((h, i) => (
-                  <th key={h} className="border border-line px-2 py-0.5">
-                    {letter(i)}
-                  </th>
-                ))}
-                <th className="w-10 border border-line" />
-              </tr>
-              <tr className="bg-surface-2 text-[12px] font-bold">
-                <th className="sticky left-0 z-20 border border-line bg-surface-2" />
-                {HEAD.map((h, i) => (
-                  <th key={h} className={cn("border border-line px-2 py-1.5", WIDTH[i])}>
-                    {h}
-                  </th>
-                ))}
-                <th className="border border-line" />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r, idx) => {
-                const isPlanned = r.status === "Planned";
-                return (
-                  <tr key={r.key} className={cn("group", isPlanned ? "bg-surface hover:bg-brand-soft/50" : r.status === "No post" ? "bg-surface-2/40 text-muted" : "bg-surface-2/60")}>
-                    <td className="sticky left-0 z-[1] border border-line bg-surface-2 px-2 text-center text-[11px] font-semibold text-muted">{idx + 1}</td>
-                    <td className="border border-line p-0">
-                      {isPlanned ? (
-                        <input type="date" aria-label="Date" className={cell} value={r.date} onChange={(e) => updatePlanned(r.plannedId!, { date: e.target.value })} />
-                      ) : (
-                        <span className={ro}>{dmy(r.date)}</span>
-                      )}
-                    </td>
-                    <td className="border border-line p-0"><span className={ro}>{r.date ? weekday(r.date) : ""}</span></td>
-                    <td className="border border-line p-0">
-                      <span className={ro}>
-                        <span className={cn("rounded-sm border border-ink px-1 text-[10px] font-bold uppercase", isPlanned && "bg-[#ffe27a] text-[#111]", r.status === "Published" && "bg-[#8fe5b0] text-[#111]")}>{r.status}</span>
-                      </span>
-                    </td>
-                    <td className="border border-line p-0">
-                      {isPlanned ? (
-                        <select aria-label="Platform" className={cell} value={r.platform} onChange={(e) => updatePlanned(r.plannedId!, { platform: e.target.value as Platform })}>
-                          {PLATFORMS.map((p) => (
-                            <option key={p}>{p}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className={cn(ro, "flex items-center gap-1.5")}>
-                          {r.platform && <PlatformDot platform={r.platform} />}
-                          {r.platform}
-                        </span>
-                      )}
-                    </td>
-                    <td className="border border-line p-0"><span className={cn(ro, "max-w-48 truncate")}>{r.account}</span></td>
-                    <td className="border border-line p-0">
-                      {isPlanned ? (
-                        <input aria-label="Title" placeholder="Idea or title" className={cell} value={r.title} onChange={(e) => updatePlanned(r.plannedId!, { title: e.target.value })} />
-                      ) : r.postId ? (
-                        <button type="button" onClick={() => drawer.open(r.postId!)} className={cn(ro, "max-w-[24rem] truncate text-left hover:text-brand hover:underline")} title={r.title}>
-                          {r.title || "(no caption)"}
-                        </button>
-                      ) : (
-                        <span className={ro}>No post this day</span>
-                      )}
-                    </td>
-                    <td className="border border-line p-0"><span className={ro}>{r.format}</span></td>
-                    <td className="border border-line p-0 text-right"><span className={cn(ro, "tabular")}>{r.engagements == null ? "" : fmtNum(r.engagements)}</span></td>
-                    <td className="border border-line p-0">
-                      <span className={ro}>
-                        {r.url && (
-                          <a href={r.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                            Open
-                          </a>
-                        )}
-                      </span>
-                    </td>
-                    <td className="border border-line p-0 text-center">
-                      {isPlanned && (
-                        <button type="button" aria-label="Delete planned row" onClick={() => removePlanned(r.plannedId!)} className="p-1.5 text-muted opacity-0 hover:text-bad focus:opacity-100 group-hover:opacity-100">
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {!shown.length && (
-                <tr>
-                  <td colSpan={HEAD.length + 2} className="p-8 text-center text-sm text-muted">
-                    No posts in {label} for the selected filters.
-                  </td>
-                </tr>
-              )}
-              <tr>
-                <td className="sticky left-0 border border-line bg-surface-2" />
-                <td colSpan={HEAD.length + 1} className="border border-line p-0">
-                  <button type="button" onClick={add} className="w-full px-3 py-2 text-left text-[13px] text-muted hover:bg-surface-2 hover:text-ink">
-                    + Plan a post{sheet !== ALL ? ` on ${sheet}` : ""}
+      {view === "month" ? (
+        <MonthGrid cursor={cursor} items={items} today={todayKey} onAdd={canEdit ? (date) => void add(date) : undefined} empty="Nothing planned or published this month yet. Hover a day and press + to plan a post." />
+      ) : (
+        <div className={frame}>
+          <Sheet
+            cols={cols}
+            rows={rows}
+            canEdit={canEdit}
+            loading={plan.rows === null}
+            empty={`Nothing in ${cursor.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" })} for this sheet. Press Plan a post to start.`}
+            onEdit={(id, key, value) => plan.edit(id, { [key]: value })}
+            onCommit={(id, key, value) => plan.change(id, { [key]: value })}
+            onRemove={(r) => void remove(r)}
+            removeLabel={(r) => (r.id.startsWith("post-") ? "Remove this post from the dashboard" : "Delete planned row")}
+            onAdd={() => void add()}
+            addLabel={`Plan a post${tab !== ALL ? ` on ${tab}` : ""}`}
+          />
+          <SheetTabs
+            names={tabs}
+            active={tab}
+            counts={counts}
+            onPick={setTab}
+            extra={
+              isAdmin && (
+                <form
+                  className="flex shrink-0 items-center gap-1 px-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void addMedium();
+                  }}
+                >
+                  <input value={newMedium} onChange={(e) => setNewMedium(e.target.value)} placeholder="New medium…" aria-label="New social medium" className="h-7 w-32 rounded border border-line bg-surface px-2 text-[12.5px] outline-none focus:border-brand" />
+                  <button type="submit" disabled={!newMedium.trim()} className={cn("h-7 rounded px-2 text-[12.5px] font-bold", newMedium.trim() ? "bg-brand text-white" : "text-muted")}>
+                    + Add
                   </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                  {activeCustom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm(`Remove the "${activeCustom.name}" sheet? Rows planned on it stay in All.`)) void media.remove(activeCustom.id).then(() => setTab(ALL));
+                      }}
+                      className="h-7 rounded px-2 text-[12.5px] font-semibold text-bad hover:bg-surface"
+                    >
+                      Remove “{activeCustom.name}”
+                    </button>
+                  )}
+                </form>
+              )
+            }
+          />
         </div>
-
-        {/* sheet tabs, like the bottom of a spreadsheet */}
-        <div role="tablist" aria-label="Platforms" className="flex overflow-x-auto border-t-2 border-ink bg-surface-2">
-          {[ALL, ...PLATFORMS].map((name) => {
-            const on = sheet === name;
-            const n = name === ALL ? rows.filter((r) => r.status !== "No post").length : (counts.get(name) ?? 0);
-            return (
-              <button
-                key={name}
-                role="tab"
-                aria-selected={on}
-                onClick={() => setSheet(name)}
-                className={cn(
-                  "shrink-0 border-r border-line px-4 py-2 text-[13px]",
-                  on ? "bg-surface font-bold text-brand shadow-[inset_0_-3px_0_var(--brand)]" : "text-muted hover:bg-surface hover:text-ink",
-                )}
-              >
-                {name}
-                {n > 0 && <span className="ml-1.5 text-[11px] text-muted">{n}</span>}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
       <p className="mt-3 text-xs text-muted">
-        {published} published post{published === 1 ? "" : "s"} in {label} for the selected accounts and filters. Planned rows are saved in this browser until the shared database is connected.
+        Hover a row and press the bin to delete it. Removing a published post takes it out of every chart and total on the dashboard; Settings lists removed posts so they can be brought back.
       </p>
     </>
   );

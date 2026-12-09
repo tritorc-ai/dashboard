@@ -6,6 +6,7 @@ import { Button, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { useData } from "@/components/data-provider";
+import { MonthGrid, MonthNav, ViewToggle, monthKey, useView, type MonthItem, type Tone } from "@/components/cal-ui";
 import { ACTIVITY_CATEGORIES, postsToActivity, type ActivityRow, type AutoActivityRow } from "@/lib/activity";
 
 const ALL = "All";
@@ -34,7 +35,10 @@ export default function ActivityPage() {
   const [sheet, setSheet] = useState(ALL);
   const [q, setQ] = useState("");
   const [err, setErr] = useState("");
-  const { ds } = useData();
+  const { ds, hidePost } = useData();
+  const [view, setView] = useView();
+  const todayDate = useMemo(() => new Date(), []);
+  const [cursor, setCursor] = useState(() => new Date(Date.UTC(todayDate.getFullYear(), todayDate.getMonth(), 1)));
   const [names, setNames] = useState<Record<string, string>>({});
   const [showAuto, setShowAuto] = useState(true);
   const [upBusy, setUpBusy] = useState(false);
@@ -115,6 +119,11 @@ export default function ActivityPage() {
     );
   }, [all, sheet, q]);
 
+  const TONES: Record<string, Tone> = { YouTube: "red", Event: "orange", Webinar: "violet", Promotional: "amber", Outreach: "blue", "Social media": "pink", Blog: "blue", Newsletter: "orange", Whitepaper: "violet", "Case study": "green" };
+  const monthItems: MonthItem[] = shown
+    .filter((r) => (r.launchDate || r.date).startsWith(monthKey(cursor)))
+    .map((r) => ({ id: r.id, date: r.launchDate || r.date, label: `${r.platform || r.category}: ${r.desc || "(no description)"}`, title: `${r.desc} (${r.category})`, tone: TONES[r.category] ?? "gray" }));
+
   const setName = (postId: string, responsible: string) => {
     setNames((n) => ({ ...n, [postId]: responsible }));
   };
@@ -171,6 +180,8 @@ export default function ActivityPage() {
         description="Every marketing activity in one sheet: YouTube, events, webinars, promotions, outreach, social, blogs, newsletters, whitepapers and case studies. Published posts from YouTube, LinkedIn, Facebook and Instagram appear by themselves (marked Auto); everything else you add and edit here."
         actions={
           <>
+            {view === "month" && <MonthNav cursor={cursor} onChange={setCursor} today={todayDate} />}
+            <ViewToggle view={view} onChange={setView} />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -215,7 +226,12 @@ export default function ActivityPage() {
       )}
 
       <div className="overflow-hidden rounded-[4px] border-2 border-ink bg-surface shadow-[var(--shadow)]">
-        <div className="max-h-[68vh] overflow-auto">
+        {view === "month" && (
+          <div className="p-3">
+            <MonthGrid cursor={cursor} today={todayDate.toISOString().slice(0, 10)} items={monthItems} empty="Nothing in this month for the selected sheet." />
+          </div>
+        )}
+        <div className={cn("max-h-[68vh] overflow-auto", view === "month" && "hidden")}>
           <table className="w-max min-w-full border-collapse text-left">
             <thead className="sticky top-0 z-10">
               <tr className="bg-surface-2 text-center text-[11px] font-semibold text-muted">
@@ -227,7 +243,7 @@ export default function ActivityPage() {
                 ))}
                 <th className="w-10 border border-line" />
               </tr>
-              <tr className="bg-surface-2 text-[12px] font-bold">
+              <tr className="bg-brand text-[12px] font-bold text-white">
                 <th className="sticky left-0 z-20 border border-line bg-surface-2" />
                 {COLS.map((c) => (
                   <th key={c.key} className={cn("border border-line px-2 py-1.5", c.width)}>
@@ -268,7 +284,11 @@ export default function ActivityPage() {
                       <td className="border border-line p-0"><span className={ro}>{r.category}</span></td>
                       <td className="border border-line p-0"><span className={ro}>{r.media}</span></td>
                       <td className="border border-line p-0"><span className={ro}>{r.platform}</span></td>
-                      <td className="border border-line" />
+                      <td className="border border-line p-0 text-center">
+                        <button type="button" aria-label="Remove this post from the dashboard" title="Remove this post from the dashboard" onClick={() => { if (confirm("Remove this published post from the whole dashboard (every chart and total)? You can restore it in Settings > Removed items.")) void hidePost(r.id, r.desc); }} className="p-1.5 text-muted hover:text-bad">
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </td>
                     </tr>
                   );
                 }

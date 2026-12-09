@@ -52,6 +52,10 @@ interface Ctx {
   /** Re-read the dataset; `force` also bypasses the server's 10-minute live-data cache. */
   reload: (force?: boolean) => Promise<void>;
   syncing: boolean;
+  /** Removes a published post from every page (kept in the shared list so it can be restored in Settings). */
+  hidePost: (id: string, label: string) => Promise<void>;
+  restorePost: (id: string) => Promise<void>;
+  hiddenPosts: { id: string; label: string }[];
 }
 
 const DataCtx = createContext<Ctx | null>(null);
@@ -63,6 +67,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [webOverride, setWebOverride] = useState<WebRow[] | null>(null);
   const [webPersisted, setWebPersisted] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [hidden, setHidden] = useState<{ id: string; label: string }[]>([]);
   // true when the shared MongoDB is connected: changes are then saved there so the whole team sees them
   const shared = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -109,10 +114,31 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setOverlay(saved);
       setBase(d);
       setReady(true);
+      // an old copy was shown at once while the server refreshes: pick up the fresh numbers shortly
+      if (d.stale) setTimeout(() => { if (alive) void reload(false); }, 25000);
     });
     return () => {
       alive = false;
     };
+  }, [reload]);
+
+  useEffect(() => {
+    fetch("/api/cal/hidden", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((l: { id: string; label?: string }[]) => setHidden(l.filter((x) => x.id.startsWith("post:")).map((x) => ({ id: x.id.slice(5), label: String(x.label ?? "") }))))
+      .catch(() => {});
+  }, []);
+
+  const hidePost = useCallback(async (id: string, label: string) => {
+    const res = await fetch("/api/cal/hidden", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: `post:${id}`, label: label.slice(0, 160), kind: "post" }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Could not remove it");
+    setHidden((h) => [...h.filter((x) => x.id !== id), { id, label }]);
+  }, []);
+
+  const restorePost = useCallback(async (id: string) => {
+    const res = await fetch(`/api/cal/hidden?id=${encodeURIComponent(`post:${id}`)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Could not restore it");
+    setHidden((h) => h.filter((x) => x.id !== id));
   }, []);
 
   // keep the page fresh while it is open (the server caches live data for 10 minutes)
@@ -149,7 +175,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const pid = linkPost.get(r.content) ?? r.content;
       sessionsByPost.set(pid, (sessionsByPost.get(pid) ?? 0) + r.sessions);
     }
-    const posts = base.posts.map((p) => {
+    const gone = new Set(hidden.map((h) => h.id));
+    const posts = base.posts.filter((p) => !gone.has(p.id)).map((p) => {
       const e = overlay.edits[p.id];
       const q = e ? { ...p, ...e } : p;
       if (webOverride) return { ...q, sessions: sessionsByPost.get(q.id) ?? null };
@@ -164,7 +191,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         overlay.targets[t.id] != null ? { ...t, monthly: overlay.targets[t.id] } : t,
       ),
     };
-  }, [base, overlay, webOverride]);
+  }, [base, overlay, webOverride, hidden]);
 
   const updatePost = useCallback((id: string, edit: PostEdit) => {
     setOverlay((o) => ({ ...o, edits: { ...o.edits, [id]: { ...o.edits[id], ...edit } } }));
@@ -245,6 +272,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     webPersisted,
     reload,
     syncing,
+    hidePost,
+    restorePost,
+    hiddenPosts: hidden,
   };
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;

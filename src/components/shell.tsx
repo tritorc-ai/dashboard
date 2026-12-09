@@ -42,6 +42,8 @@ const NAV = [
   { href: "/website", label: "Website (GA4)", icon: Globe },
   { href: "/calendar", label: "Planning calendar", icon: CalendarDays },
   { href: "/activity", label: "Activity calendar", icon: CalendarDays },
+  { href: "/content", label: "Content calendar", icon: CalendarDays },
+  { href: "/festivals", label: "Festival calendar", icon: CalendarDays },
   { href: "/brevo", label: "Brevo (email)", icon: Mail },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/settings", label: "Settings & imports", icon: Settings },

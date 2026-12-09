@@ -8,3 +8,12 @@ export function denyViewer(request: Request): Response | null {
   }
   return null;
 }
+
+/** Administrators only (adding a social medium). Without the header (local development) everything is allowed. */
+export function requireAdmin(request: Request): Response | null {
+  const role = request.headers.get("x-tritorc-role");
+  if (role && role !== "admin") {
+    return Response.json({ error: "Only an administrator can do this." }, { status: 403 });
+  }
+  return null;
+}

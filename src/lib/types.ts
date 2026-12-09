@@ -184,6 +184,8 @@ export interface Dataset {
   followers: FollowerPoint[];
   /** Daily account-level numbers, up to today (live accounts only) */
   daily?: DailyPoint[];
+  /** true when this copy is older than 10 minutes and the server is refreshing it in the background */
+  stale?: boolean;
   campaigns: Campaign[];
   targets: Target[];
   web: WebRow[];
