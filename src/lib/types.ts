@@ -14,6 +14,35 @@ export type Format =
 
 export type Objective = "Awareness" | "Engagement" | "Traffic" | "Lead generation";
 
+/** Where a piece of content sits in the buyer's journey (see lib/funnel.ts for the default mapping). */
+export type FunnelStage = "Awareness" | "Consideration" | "Decision";
+
+/**
+ * One enquiry from the lead system (Lead Desk). A lead that has a quotation value is "quoted";
+ * one that has a sale value is "won". Until Lead Desk is connected the Funnels page uses sample leads.
+ */
+export interface Lead {
+  id: string;
+  /** YYYY-MM-DD the enquiry was received */
+  date: string;
+  company: string;
+  /** Steel | Oil and Gas | Wind | Other */
+  industry: string;
+  /** One of PRODUCT_LINES in lib/funnel.ts */
+  productLine: string;
+  /** LinkedIn | Instagram | Facebook | YouTube | Website | Email | Event | Referral */
+  source: string;
+  country: string;
+  /** YYYY-MM-DD the quotation went out (absent = no quotation yet) */
+  quotedOn?: string;
+  /** Quotation value in INR */
+  quotationValue?: number;
+  /** YYYY-MM-DD the order was won (absent = not won) */
+  wonOn?: string;
+  /** Order value in INR */
+  saleValue?: number;
+}
+
 export interface Account {
   id: string;
   platform: Platform;
@@ -53,6 +82,8 @@ export interface Post {
   enquiries: number | null;
   leads: number | null;
   notes: string;
+  /** Funnel stage set by hand; when absent the stage is worked out from format + category (lib/funnel.ts) */
+  stage?: FunnelStage;
   /** false when the platform only reports a date (no time of day) */
   timeKnown?: boolean;
   /** true when likes/comments are real (live API) rather than defaulted to 0 */
@@ -195,6 +226,8 @@ export interface Dataset {
   adsCurrency?: string;
   /** Tagged links the team created before posting (see the UTM links page) */
   utmLinks?: UtmLink[];
+  /** Leads, quotations and sales from Lead Desk (absent until connected: the Funnels page then shows sample leads) */
+  leads?: Lead[];
   /** First/last day each account's reports cover (absent for sample data) */
   coverage?: Record<string, { from: string; to: string }>;
   /** Status of live API connections, by source */
@@ -215,5 +248,6 @@ export type PostEdit = Partial<
     | "leads"
     | "notes"
     | "sessions"
+    | "stage"
   >
 >;
