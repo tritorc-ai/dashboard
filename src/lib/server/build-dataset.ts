@@ -1,4 +1,4 @@
-import type { Account, Dataset, FollowerPoint, Post, Target } from "../types";
+import type { Account, DailyPoint, Dataset, FollowerPoint, Post, Target } from "../types";
 import { loadFromExports } from "./load-exports";
 import { fetchGa4 } from "./ga4-api";
 import { fetchMeta, type MetaLive } from "./meta-api";
@@ -6,6 +6,7 @@ import { fetchMetaAds } from "./meta-ads";
 import { fetchYouTube } from "./youtube-api";
 import { readLinks } from "./utm-store";
 import { mergeFollowerHistory } from "./follower-store";
+import { mergeDaily } from "./daily-store";
 
 /**
  * Dataset = platform exports (history, private analytics) + live API data (fresh numbers).
@@ -91,6 +92,14 @@ export async function buildDataset(opts: { force?: boolean } = {}): Promise<Data
     ...(meta.data?.instagram?.history ?? []).map((h) => ({ accountId: "ig-group", ...h })),
   ];
   if (livePoints.length) base.followers = await mergeFollowerHistory(base.followers, livePoints, backfill);
+
+  // Daily account-level numbers (reach, engagements, new followers) up to today; saved so the history outgrows Meta's one-month window.
+  const dailyNew: DailyPoint[] = [
+    ...(meta.data?.facebook?.daily ?? []).map((x) => ({ accountId: "fb-group", ...x })),
+    ...(meta.data?.instagram?.daily ?? []).map((x) => ({ accountId: "ig-group", ...x })),
+  ];
+  const daily = await mergeDaily(dailyNew);
+  if (daily.length) base.daily = daily;
 
   const syncTimes = [yt.data?.syncedAt, meta.data?.syncedAt].filter((x): x is string => !!x).sort();
   if (syncTimes.length) base.updatedAt = syncTimes[syncTimes.length - 1];

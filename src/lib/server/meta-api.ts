@@ -1,4 +1,5 @@
-import type { AudienceRow, Format, Post } from "../types";
+import type { AudienceRow, DailyPoint, Format, Post } from "../types";
+import { readDaily } from "./daily-store";
 import { BASE_POST, clean, hashtags, tag } from "./load-exports";
 
 /**
@@ -23,10 +24,12 @@ export interface FollowerDay {
   followers: number;
 }
 
+export type DailyDay = Omit<DailyPoint, "accountId">;
+
 export interface MetaLive {
   syncedAt: string;
-  facebook?: { followers: number | null; posts: Post[]; history: FollowerDay[] };
-  instagram?: { followers: number | null; posts: Post[]; history: FollowerDay[] };
+  facebook?: { followers: number | null; posts: Post[]; history: FollowerDay[]; daily: DailyDay[] };
+  instagram?: { followers: number | null; posts: Post[]; history: FollowerDay[]; daily: DailyDay[] };
   audience: AudienceRow[];
   /** Non-fatal problems (a metric or breakdown Meta refused) */
   warnings: string[];
@@ -118,6 +121,62 @@ async function insight(id: string, metric: string, token: string, r: Redactor, w
 }
 
 /* ---------- Facebook ---------- */
+
+/** One daily series from an insights edge, keyed by the day it describes. Empty (with a warning) when Meta refuses the metric. */
+async function dailySeries(id: string, metric: string, token: string, r: Redactor, warnings: Set<string>): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const res = await graph<InsightsResponse>(`${id}/insights`, { metric, period: "day", since: String(now - HISTORY_DAYS * 86_400), until: String(now) }, token, r);
+    for (const v of res.data?.[0]?.values ?? []) if (typeof v.value === "number" && v.end_time) out.set(dayOf(v.end_time), v.value);
+  } catch (e) {
+    warnings.add(`daily ${metric}: ${e instanceof Error ? e.message : "failed"}`);
+  }
+  return out;
+}
+
+const toDays = (m: { reach: Map<string, number>; engagements: Map<string, number>; newFollowers: Map<string, number> }): DailyDay[] =>
+  [...new Set([...m.reach.keys(), ...m.engagements.keys(), ...m.newFollowers.keys()])]
+    .sort()
+    .map((date) => ({ date, reach: m.reach.get(date) ?? null, engagements: m.engagements.get(date) ?? null, newFollowers: m.newFollowers.get(date) ?? null }));
+
+/** Facebook: the Page's daily post engagements, unique viewers and new follows, for the last month up to today. */
+async function fbDaily(pageId: string, token: string, r: Redactor, warnings: Set<string>): Promise<DailyDay[]> {
+  const [engagements, reach, newFollowers] = await Promise.all([
+    dailySeries(pageId, "page_post_engagements", token, r, warnings),
+    dailySeries(pageId, "page_total_media_view_unique", token, r, warnings),
+    dailySeries(pageId, "page_daily_follows", token, r, warnings),
+  ]);
+  return toDays({ reach, engagements, newFollowers });
+}
+
+/**
+ * Instagram: daily reach and new followers come as a series. Interactions (likes, comments, shares, saves) do not, so they are
+ * asked one day at a time: only for days not saved yet and for the last 3 days (Meta still adjusts those).
+ */
+async function igDaily(igId: string, token: string, r: Redactor, warnings: Set<string>): Promise<DailyDay[]> {
+  const [reach, newFollowers] = await Promise.all([dailySeries(igId, "reach", token, r, warnings), dailySeries(igId, "follower_count", token, r, warnings)]);
+  const have = new Set((await readDaily().catch(() => [])).filter((p) => p.accountId === "ig-group" && p.engagements != null).map((p) => p.date));
+  const wanted: string[] = [];
+  for (let i = 0; i <= HISTORY_DAYS; i++) {
+    const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+    if (i < 3 || !have.has(d)) wanted.push(d);
+  }
+  const engagements = new Map<string, number>();
+  const now = Math.floor(Date.now() / 1000);
+  await pool(wanted, async (d) => {
+    const t = Math.floor(Date.parse(`${d}T00:00:00Z`) / 1000);
+    try {
+      const res = await graph<InsightsResponse>(`${igId}/insights`, { metric: "total_interactions", metric_type: "total_value", period: "day", since: String(t), until: String(Math.min(t + 86_400, now)) }, token, r);
+      const v = res.data?.[0]?.total_value?.value;
+      if (typeof v === "number") engagements.set(d, v);
+    } catch (e) {
+      warnings.add(`daily interactions: ${e instanceof Error ? e.message : "failed"}`);
+    }
+  });
+  return toDays({ reach, engagements, newFollowers });
+}
+
 
 /** Meta labels a daily value with the END of its day: shift back one day to get the day it describes. */
 const dayOf = (endTime: string) => new Date(Date.parse(endTime) - 86_400_000).toISOString().slice(0, 10);
@@ -248,7 +307,8 @@ async function fetchFacebook(pageId: string, userToken: string, r: Redactor, war
     };
   });
 
-  return { followers: await followersP, posts, history: await fbFollowerHistory(pageId, token, r, warnings) };
+  const [history, daily] = await Promise.all([fbFollowerHistory(pageId, token, r, warnings), fbDaily(pageId, token, r, warnings)]);
+  return { followers: await followersP, posts, history, daily };
 }
 
 /* ---------- Instagram ---------- */
@@ -321,7 +381,8 @@ async function fetchInstagram(igId: string, token: string, r: Redactor, warnings
   });
 
   const followers = await followersP;
-  return { followers, posts, history: followers != null ? await igFollowerHistory(igId, followers, token, r, warnings) : [] };
+  const [history, daily] = await Promise.all([followers != null ? igFollowerHistory(igId, followers, token, r, warnings) : Promise.resolve([] as FollowerDay[]), igDaily(igId, token, r, warnings)]);
+  return { followers, posts, history, daily };
 }
 
 /** Instagram follower demographics -> the same rows the Audience page already draws. */

@@ -71,6 +71,19 @@ export interface FollowerPoint {
   followers: number;
 }
 
+/**
+ * One day of account-level activity: everyone who saw or engaged with the account that day, whatever it was on (older posts and
+ * ads included). Not tied to the day a post was published. null = the platform does not report that number.
+ */
+export interface DailyPoint {
+  accountId: string;
+  /** YYYY-MM-DD */
+  date: string;
+  reach: number | null;
+  engagements: number | null;
+  newFollowers: number | null;
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -169,6 +182,8 @@ export interface Dataset {
   accounts: Account[];
   posts: Post[];
   followers: FollowerPoint[];
+  /** Daily account-level numbers, up to today (live accounts only) */
+  daily?: DailyPoint[];
   campaigns: Campaign[];
   targets: Target[];
   web: WebRow[];

@@ -23,7 +23,8 @@ import {
   startOfDay,
 } from "@/lib/metrics";
 import { PLATFORM_COLOR } from "@/lib/filters";
-import { PLATFORMS } from "@/lib/types";
+import { PLATFORMS, type DailyPoint, type Platform } from "@/lib/types";
+import { dailySumInBucket } from "@/lib/daily";
 import { cn } from "@/lib/cn";
 
 export default function OverviewPage() {
@@ -35,13 +36,30 @@ export default function OverviewPage() {
     const kpis = buildKpis(d);
     const platforms = PLATFORMS.filter((p) => d.inPeriod.some((x) => x.platform === p && engagements(x) > 0));
     const chartPlatforms = PLATFORMS.filter((p) => d.matching.some((x) => x.platform === p && engagements(x) > 0));
+    // Daily account-level numbers (Instagram, Facebook): they keep moving between posts, so the trend charts use them up to today.
+    const platformOf = new Map(ds.accounts.map((a) => [a.id, a.platform]));
+    const dailyBy: Partial<Record<Platform, DailyPoint[]>> = {};
+    for (const x of ds.daily ?? []) {
+      const p = platformOf.get(x.accountId);
+      if (p && d.accountIds.includes(x.accountId)) (dailyBy[p] ??= []).push(x);
+    }
+    const dailyEng = PLATFORMS.filter((p) => dailyBy[p]?.some((x) => x.engagements != null));
+    const dailyReach = PLATFORMS.filter((p) => dailyBy[p]?.some((x) => x.reach != null));
+    const firstDaily = (ds.daily ?? []).map((x) => x.date).sort()[0];
     const chart = {
       from: d.range.from,
       to: d.range.to,
       max: d.today,
       min: ds.posts.length ? startOfDay(new Date(ds.posts[0].publishedAt)) : d.range.from,
-      platforms: chartPlatforms,
+      platforms: PLATFORMS.filter((p) => chartPlatforms.includes(p) || dailyEng.includes(p)),
       matching: d.matching,
+      dailyBy,
+      dailyEng,
+    };
+    const reach = {
+      platforms: dailyReach,
+      dailyBy,
+      min: firstDaily ? startOfDay(new Date(firstDaily)) : d.range.from,
     };
     const split = platforms
       .map((p) => ({
@@ -69,6 +87,7 @@ export default function OverviewPage() {
       kpis,
       platforms,
       chart,
+      reach,
       split,
       top,
       targets,
@@ -109,7 +128,14 @@ export default function OverviewPage() {
 
       <div className="mt-4 grid grid-cols-1 gap-4">
         <Card>
-          <CardHeader title="Engagements over time" hint="Likes, comments, shares and saves, by platform" />
+          <CardHeader
+            title="Engagements over time"
+            hint={
+              view.chart.dailyEng.length
+                ? `${view.chart.dailyEng.join(" and ")}: everything people did on the account each day, up to today (older posts and ads included). Other platforms: by the day each post was published.`
+                : "Likes, comments, shares and saves, by platform"
+            }
+          />
           <RangeTrendChart
             initialFrom={view.chart.from}
             initialTo={view.chart.to}
@@ -120,12 +146,38 @@ export default function OverviewPage() {
               bs.map((b) => {
                 const ps = postsInBucket(view.chart.matching, b);
                 const row: Record<string, string | number | null> = {};
-                for (const p of view.chart.platforms) row[p] = sum(ps.filter((x) => x.platform === p), engagements);
+                for (const p of view.chart.platforms) {
+                  row[p] = view.chart.dailyEng.includes(p)
+                    ? dailySumInBucket(view.chart.dailyBy[p] ?? [], b, "engagements")
+                    : sum(ps.filter((x) => x.platform === p), engagements);
+                }
                 return row;
               })
             }
           />
         </Card>
+        {view.reach.platforms.length > 0 && (
+          <Card>
+            <CardHeader
+              title="Reach per day"
+              hint="People who saw the account's content each day, up to today (Instagram: reach, Facebook: unique viewers). Weeks and months add up the days, so one person can count more than once."
+            />
+            <RangeTrendChart
+              initialFrom={view.chart.from}
+              initialTo={view.chart.to}
+              min={view.reach.min}
+              max={view.chart.max}
+              series={view.reach.platforms.map((p) => ({ key: p, label: p, color: PLATFORM_COLOR[p] }))}
+              build={(bs) =>
+                bs.map((b) => {
+                  const row: Record<string, string | number | null> = {};
+                  for (const p of view.reach.platforms) row[p] = dailySumInBucket(view.reach.dailyBy[p] ?? [], b, "reach");
+                  return row;
+                })
+              }
+            />
+          </Card>
+        )}
         <Card>
           <CardHeader title="Engagement share" hint="By platform, selected period" />
           <Donut data={view.split} />
