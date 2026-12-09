@@ -4,14 +4,37 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Button, PageHeader } from "@/components/ui";
 import { FestivalStrip, FEST_KEY, savedCountries, type Fest } from "@/components/festival-strip";
-import { ImportCsv, Sheet, MonthGrid, MonthNav, ViewToggle, frame, monthKey, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow, type Tone } from "@/components/cal-ui";
+import { ImportCsv, Sheet, MonthGrid, MonthNav, MultiSelect, ViewToggle, fmtDay, frame, monthKey, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow, type Tone } from "@/components/cal-ui";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { COUNTRIES } from "@/lib/cal";
-import { cn } from "@/lib/cn";
 
 const KIND_LABEL = { p: "Public holiday", o: "Observance", r: "Religious" } as const;
 const KIND_TONE: Record<string, Tone> = { p: "red", o: "blue", r: "violet", custom: "green" };
 const TYPES = ["Public holiday", "Observance", "Religious", "Company / industry"];
+const NAME_TO_CODE: Record<string, string> = Object.fromEntries(Object.entries(COUNTRIES).map(([code, name]) => [name, code]));
+
+/** How long before a festival the post should go out (the default posting date). */
+const LEAD_KEY = "tritorc_fest_lead";
+const LEAD_OPTIONS = [
+  { days: 1, label: "1 day before" },
+  { days: 2, label: "2 days before" },
+  { days: 3, label: "3 days before" },
+  { days: 5, label: "5 days before" },
+  { days: 7, label: "1 week before" },
+];
+const DEFAULT_LEAD = 2;
+
+/** yyyy-mm-dd moved by n days */
+const shiftDay = (key: string, n: number) => {
+  const d = new Date(`${key}T00:00:00Z`);
+  if (isNaN(d.getTime())) return "";
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+const clean = (name: string) => name.replace(" (date may shift)", "");
+
+type FestRow = SheetRow & { date: string };
 
 export default function FestivalsPage() {
   const today = useMemo(() => new Date(), []);
@@ -20,18 +43,38 @@ export default function FestivalsPage() {
   const [view, setView] = useView();
   const [countries, setCountries] = useState<string[]>(["IN"]);
   const [publicOnly, setPublicOnly] = useState(false);
+  const [lead, setLead] = useState(DEFAULT_LEAD);
   const [feed, setFeed] = useState<Fest[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const custom = useCal("festival");
   const hidden = useCal("hidden");
+  const plan = useCal("plan");
   const { canEdit } = useMe();
   const month = monthKey(cursor);
 
-  useEffect(() => setCountries(savedCountries()), []);
-  const pick = (c: string) => {
-    const next = countries.includes(c) ? countries.filter((x) => x !== c) : [...countries, c];
+  useEffect(() => {
+    setCountries(savedCountries());
+    try {
+      const n = Number(localStorage.getItem(LEAD_KEY));
+      if (LEAD_OPTIONS.some((o) => o.days === n)) setLead(n);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const setCountryList = (next: string[]) => {
     setCountries(next);
     try {
       localStorage.setItem(FEST_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const setLeadDays = (n: number) => {
+    setLead(n);
+    try {
+      localStorage.setItem(LEAD_KEY, String(n));
     } catch {
       /* ignore */
     }
@@ -50,28 +93,67 @@ export default function FestivalsPage() {
   }, [countries, month, cursor]);
 
   const gone = useMemo(() => new Set((hidden.rows ?? []).map((r) => r.id)), [hidden.rows]);
+  /** festivals that already have a row in the planning calendar (by the "source" the button writes) */
+  const inPlan = useMemo(() => new Set((plan.rows ?? []).map((r) => String(r.source ?? "")).filter(Boolean)), [plan.rows]);
 
-  const rows = useMemo<(SheetRow & { date: string })[]>(() => {
-    const out: (SheetRow & { date: string })[] = [];
+  const rows = useMemo<FestRow[]>(() => {
+    const out: FestRow[] = [];
     for (const f of feed ?? []) {
       if (gone.has(`fest:${f.id}`) || (publicOnly && f.kind !== "p")) continue;
-      out.push({ id: f.id, date: f.date, readOnly: true, tone: KIND_TONE[f.kind], values: { date: f.date, name: f.name + (f.tentative ? " (date may shift)" : ""), country: COUNTRIES[f.country] ?? f.country, kind: KIND_LABEL[f.kind], note: f.tentative ? "Moon sighting decides the day" : "" } });
+      out.push({ id: f.id, date: f.date, readOnly: true, tone: KIND_TONE[f.kind], values: { date: f.date, postDate: shiftDay(f.date, -lead), name: f.name + (f.tentative ? " (date may shift)" : ""), country: COUNTRIES[f.country] ?? f.country, kind: KIND_LABEL[f.kind], note: f.tentative ? "Moon sighting decides the day" : "" } });
     }
     for (const r of custom.rows ?? []) {
       const date = String(r.date ?? "");
       if (date && !date.startsWith(month)) continue;
-      out.push({ id: r.id, date, tone: "green", values: { date, name: String(r.name ?? ""), country: String(r.country ?? ""), kind: String(r.kind ?? ""), note: String(r.note ?? "") } });
+      // a posting date typed on the row wins; otherwise it follows the festival date
+      const postDate = String(r.postDate ?? "") || (date ? shiftDay(date, -lead) : "");
+      out.push({ id: r.id, date, tone: "green", values: { date, postDate, name: String(r.name ?? ""), country: String(r.country ?? ""), kind: String(r.kind ?? ""), note: String(r.note ?? "") } });
     }
     return out.sort((a, b) => a.date.localeCompare(b.date));
-  }, [feed, custom.rows, gone, publicOnly, month]);
+  }, [feed, custom.rows, gone, publicOnly, month, lead]);
+
+  const addToPlan = async (r: FestRow) => {
+    const key = `festival:${r.id}`;
+    if (inPlan.has(key) || busy) return;
+    setBusy(key);
+    try {
+      const name = clean(String(r.values.name));
+      const country = String(r.values.country ?? "");
+      const idea = r.readOnly ? "" : String(r.values.note ?? "").trim();
+      await plan.add({
+        date: String(r.values.postDate || r.date),
+        topic: `${name}${country ? ` (${country})` : ""} post, festival on ${fmtDay(r.date)}${idea ? `: ${idea}` : ""}`,
+        format: "",
+        platforms: [],
+        status: "Planned",
+        docLink: "",
+        refLink: "",
+        source: key,
+      });
+    } catch {
+      /* the error is shown below */
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // the button only appears once the planning calendar has loaded, so a festival cannot be added twice
+  const sheetRows: FestRow[] = rows.map((r) => {
+    const key = `festival:${r.id}`;
+    return plan.rows && r.date
+      ? { ...r, action: { label: "Add to calendar", doneLabel: "In planning", done: inPlan.has(key), busy: busy === key, onClick: () => void addToPlan(r) } }
+      : r;
+  });
 
   const cols: Column[] = [
     { key: "date", label: "Date", width: "w-40", type: "date" },
     { key: "day", label: "Day", width: "w-32", type: "day" },
+    { key: "postDate", label: "Posting date", width: "w-40", type: "date" },
     { key: "name", label: "Festival / occasion", width: "w-80", type: "text" },
     { key: "country", label: "Country", width: "w-40", type: "text" },
     { key: "kind", label: "Type", width: "w-44", type: "select", options: TYPES },
     { key: "note", label: "Note / post idea", width: "w-80", type: "long", placeholder: "Idea for a post" },
+    { key: "plan", label: "Planning calendar", width: "w-44", type: "action" },
   ];
 
   const add = async (date?: string) => {
@@ -92,19 +174,22 @@ export default function FestivalsPage() {
   const items: MonthItem[] = rows.map((r) => ({
     id: r.id,
     date: String(r.values.date),
-    label: `${String(r.values.name).replace(" (date may shift)", "")}${r.readOnly ? ` · ${String(r.values.country)}` : ""}`,
-    title: `${String(r.values.name)} — ${String(r.values.country)} (${String(r.values.kind)})`,
+    label: `${clean(String(r.values.name))}${r.readOnly ? ` · ${String(r.values.country)}` : ""}`,
+    title: `${String(r.values.name)} — ${String(r.values.country)} (${String(r.values.kind)}) · post on ${fmtDay(String(r.values.postDate))}`,
     tone: r.tone ?? "green",
   }));
 
   const exportCsv = () =>
-    downloadCsv(`tritorc-festivals-${month}.csv`, toCsv(["Date", "Day", "Festival", "Country", "Type", "Note"], rows.map((r) => [String(r.values.date), weekdayLong(String(r.values.date)), String(r.values.name), String(r.values.country), String(r.values.kind), String(r.values.note)])));
+    downloadCsv(`tritorc-festivals-${month}.csv`, toCsv(["Date", "Day", "Posting date", "Festival", "Country", "Type", "Note"], rows.map((r) => [String(r.values.date), weekdayLong(String(r.values.date)), String(r.values.postDate), String(r.values.name), String(r.values.country), String(r.values.kind), String(r.values.note)])));
+
+  const countryLabel = (v: string[]) => (!v.length ? "Choose countries" : v.length <= 2 ? v.join(", ") : `${v.slice(0, 2).join(", ")} +${v.length - 2} more`);
+  const err = custom.err || hidden.err || plan.err;
 
   return (
     <>
       <PageHeader
         title="Festival calendar"
-        description="Festivals and public holidays in the countries we sell to, so posts and mailers can be timed around them. Tick the countries you want. Add your own dates (trade fairs, company days) with Add row."
+        description="Festivals and public holidays in the countries we sell to, so posts and mailers can be timed around them. Pick the countries you want from the list. The posting date is when the post should go out; Add to calendar puts it in the planning calendar. Add your own dates (trade fairs, company days) with Add row."
         actions={
           <>
             <MonthNav cursor={cursor} onChange={setCursor} today={today} />
@@ -121,6 +206,7 @@ export default function FestivalsPage() {
                   { key: "name", label: "Festival", aliases: ["Festival / occasion", "Occasion", "Name"], example: "Holi" },
                   { key: "country", label: "Country", example: "India" },
                   { key: "kind", label: "Type", example: "Public holiday" },
+                  { key: "postDate", label: "Posting date", date: true, aliases: ["Post date", "Post on"], example: "2027-03-12" },
                   { key: "note", label: "Note", aliases: ["Note / post idea"], example: "Greeting post" },
                 ]}
                 onRows={async (list) => {
@@ -140,16 +226,31 @@ export default function FestivalsPage() {
         }
       />
       <FestivalStrip />
-      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Countries">
-        {Object.entries(COUNTRIES).map(([code, name]) => (
-          <button key={code} type="button" aria-pressed={countries.includes(code)} onClick={() => pick(code)} className={cn("rounded-full border-2 px-3 py-1 text-[12.5px] font-bold", countries.includes(code) ? "border-brand bg-brand text-white" : "border-line bg-surface text-muted hover:text-ink")}>
-            {name}
-          </button>
-        ))}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="text-[13px] font-semibold">Countries</span>
+        <div className="w-72 max-w-full rounded-[4px] border-2 border-ink bg-surface">
+          <MultiSelect
+            label="Countries"
+            options={Object.values(COUNTRIES)}
+            value={countries.map((c) => COUNTRIES[c] ?? c)}
+            onChange={(names) => setCountryList(names.map((n) => NAME_TO_CODE[n] ?? n))}
+            compactLabel={countryLabel}
+          />
+        </div>
+        <label className="ml-2 flex h-9 items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold">
+          Posting date
+          <select aria-label="Posting date" value={lead} onChange={(e) => setLeadDays(Number(e.target.value))} className="cursor-pointer bg-transparent font-semibold outline-none">
+            {LEAD_OPTIONS.map((o) => (
+              <option key={o.days} value={o.days}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-      {(custom.err || hidden.err) && (
+      {err && (
         <p role="alert" className="mb-3 text-sm text-bad">
-          {custom.err || hidden.err}
+          {err}
         </p>
       )}
       {view === "month" ? (
@@ -158,7 +259,7 @@ export default function FestivalsPage() {
         <div className={frame}>
           <Sheet
             cols={cols}
-            rows={rows}
+            rows={sheetRows}
             canEdit={canEdit}
             loading={feed === null}
             empty="No festivals this month for the chosen countries."
@@ -172,7 +273,7 @@ export default function FestivalsPage() {
         </div>
       )}
       <p className="mt-3 text-xs text-muted">
-        India and Gulf dates come from timeanddate.com; other countries from the public Nager.Date holiday service. Islamic festivals are marked because the exact day follows the moon sighting. Tick or untick a country to change what the reminders show too.
+        India and Gulf dates come from timeanddate.com; other countries from the public Nager.Date holiday service. Islamic festivals are marked because the exact day follows the moon sighting. The posting date follows the lead time you pick; on your own rows you can type a different one. Changing the countries also changes what the reminders show.
       </p>
     </>
   );

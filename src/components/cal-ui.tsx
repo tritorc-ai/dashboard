@@ -262,7 +262,7 @@ export function MonthGrid({ cursor, items, today, onAdd, empty }: { cursor: Date
 
 /* ------------------------------------------------------------------ multi-select dropdown (platforms) */
 
-export function MultiSelect({ value, options, onChange, label, disabled }: { value: string[]; options: string[]; onChange: (v: string[]) => void; label: string; disabled?: boolean }) {
+export function MultiSelect({ value, options, onChange, label, disabled, compactLabel }: { value: string[]; options: string[]; onChange: (v: string[]) => void; label: string; disabled?: boolean; /** when given, the button shows this text instead of a pill per choice (for long lists, like countries) */ compactLabel?: (v: string[]) => string }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState({ left: 0, top: 0 });
@@ -297,7 +297,9 @@ export function MultiSelect({ value, options, onChange, label, disabled }: { val
   return (
     <>
       <button ref={btn} type="button" aria-label={label} aria-expanded={open} disabled={disabled} onClick={toggle} className="flex min-h-9 w-full items-center justify-center gap-1 px-2 py-1 text-[13px] hover:bg-brand-soft/60 focus:bg-brand-soft/60 focus:outline-none">
-        {value.length ? (
+        {compactLabel ? (
+          <span className="font-semibold">{compactLabel(value)}</span>
+        ) : value.length ? (
           <span className="flex flex-wrap justify-center gap-1">
             {value.map((v) => (
               <Pill key={v} tone={platformTone(v)}>
@@ -312,7 +314,7 @@ export function MultiSelect({ value, options, onChange, label, disabled }: { val
       </button>
       {open &&
         createPortal(
-          <div data-multiselect style={{ left: pos.left, top: pos.top }} className="fixed z-50 w-56 rounded-xl border-2 border-ink bg-surface p-1.5 shadow-[var(--shadow)]">
+          <div data-multiselect style={{ left: pos.left, top: pos.top }} className="fixed z-50 max-h-64 w-56 overflow-y-auto rounded-xl border-2 border-ink bg-surface p-1.5 shadow-[var(--shadow)]">
             {all.map((o) => (
               <label key={o} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] hover:bg-surface-2">
                 <input type="checkbox" checked={value.includes(o)} onChange={() => flip(o)} />
@@ -332,7 +334,7 @@ export interface Column {
   key: string;
   label: string;
   width: string;
-  type: "date" | "day" | "text" | "long" | "select" | "status" | "multi" | "link" | "static";
+  type: "date" | "day" | "text" | "long" | "select" | "status" | "multi" | "link" | "static" | "action";
   options?: string[];
   placeholder?: string;
   align?: "left" | "center";
@@ -348,6 +350,8 @@ export interface SheetRow {
   /** column that opens the row (a post's drawer) */
   openKey?: string;
   tone?: Tone;
+  /** button shown in an "action" column (e.g. add a festival to the planning calendar) */
+  action?: { label: string; doneLabel?: string; done?: boolean; busy?: boolean; onClick: () => void };
 }
 
 const cell = "block w-full min-w-0 bg-transparent px-2 py-2 text-[13px] outline-none focus:bg-[#fff8c5] focus:text-[#111] focus:ring-2 focus:ring-inset focus:ring-brand";
@@ -407,6 +411,20 @@ export function Sheet({
                 const v = r.values[c.key];
                 const editable = canEdit && !r.readOnly && c.type !== "day" && c.type !== "static";
                 const td = cn("border border-line p-0", c.align === "left" || c.type === "long" || c.type === "text" ? "text-left" : "text-center");
+                if (c.type === "action") {
+                  const a = r.action;
+                  return (
+                    <td key={c.key} className={td}>
+                      {a && canEdit && (a.done ? (
+                        <span className="block px-2 py-2 text-[12.5px] font-semibold text-good">✓ {a.doneLabel ?? "Added"}</span>
+                      ) : (
+                        <button type="button" disabled={a.busy} onClick={a.onClick} className="m-1 rounded-[4px] border-2 border-ink bg-surface px-2.5 py-1 text-[12.5px] font-bold hover:bg-brand hover:text-white disabled:opacity-50">
+                          {a.busy ? "Adding…" : a.label}
+                        </button>
+                      ))}
+                    </td>
+                  );
+                }
                 if (c.type === "day") {
                   return (
                     <td key={c.key} className={td}>

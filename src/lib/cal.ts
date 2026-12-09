@@ -8,9 +8,11 @@ export interface CalRecord {
 
 /** Fields each list may hold; anything else sent by a client is dropped. */
 export const CAL_FIELDS: Record<CalKind, string[]> = {
-  plan: ["date", "topic", "format", "platforms", "status", "docLink", "refLink"],
+  // "source" marks a plan row created from another calendar (e.g. "festival:<id>"), so it is not added twice
+  plan: ["date", "topic", "format", "platforms", "status", "docLink", "refLink", "source"],
   content: ["date", "type", "title", "owner", "status", "link", "notes"],
-  festival: ["date", "name", "country", "kind", "note"],
+  // "postDate" is the day to post for a festival; when empty it is the festival date minus the chosen lead time
+  festival: ["date", "name", "country", "kind", "note", "postDate"],
   media: ["name"],
   hidden: ["label", "kind"],
 };
