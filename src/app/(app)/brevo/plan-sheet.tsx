@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownAZ, Download, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
+import { ImportCsv } from "@/components/cal-ui";
 import { cn } from "@/lib/cn";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { PLAN_STATUSES, PLAN_TYPES, type BrevoPlanRow } from "@/lib/brevo-plan";
@@ -130,6 +131,27 @@ export function BrevoPlanSheet({ listNames, campaigns }: { listNames: string[]; 
         <Button size="sm" onClick={sortByDate}>
           <ArrowDownAZ className="size-4" /> Sort by date
         </Button>
+        <ImportCsv
+          fields={[
+            { key: "date", label: "Send date", aliases: ["Date"], date: true },
+            { key: "time", label: "Send time", aliases: ["Time"] },
+            { key: "name", label: "Campaign name", aliases: ["Name", "Campaign"] },
+            { key: "subject", label: "Subject line", aliases: ["Subject"] },
+            { key: "audience", label: "Audience (list / segment)", aliases: ["Audience", "List"] },
+            { key: "type", label: "Type" },
+            { key: "owner", label: "Owner" },
+            { key: "status", label: "Status" },
+            { key: "campaignId", label: "Brevo campaign #", aliases: ["Campaign id", "Brevo id"] },
+            { key: "notes", label: "Notes" },
+          ]}
+          onRows={async (list) => {
+            for (const r of list) {
+              const type = PLAN_TYPES.includes(String(r.type)) ? String(r.type) : sheet;
+              const row = await api("POST", { ...r, type, status: PLAN_STATUSES.includes(String(r.status)) ? r.status : PLAN_STATUSES[0] });
+              setRows((rs) => [...(rs ?? []), row]);
+            }
+          }}
+        />
         <Button size="sm" onClick={exportCsv} disabled={!shown.length}>
           <Download className="size-4" /> CSV
         </Button>

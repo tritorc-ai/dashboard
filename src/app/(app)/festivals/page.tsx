@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Button, PageHeader } from "@/components/ui";
 import { FestivalStrip, FEST_KEY, savedCountries, type Fest } from "@/components/festival-strip";
-import { Sheet, MonthGrid, MonthNav, ViewToggle, frame, monthKey, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow, type Tone } from "@/components/cal-ui";
+import { ImportCsv, Sheet, MonthGrid, MonthNav, ViewToggle, frame, monthKey, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow, type Tone } from "@/components/cal-ui";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { COUNTRIES } from "@/lib/cal";
 import { cn } from "@/lib/cn";
@@ -112,6 +112,20 @@ export default function FestivalsPage() {
             <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold">
               <input type="checkbox" checked={publicOnly} onChange={(e) => setPublicOnly(e.target.checked)} /> Public holidays only
             </label>
+            {canEdit && (
+              <ImportCsv
+                fields={[
+                  { key: "date", label: "Date", date: true },
+                  { key: "name", label: "Festival", aliases: ["Festival / occasion", "Occasion", "Name"] },
+                  { key: "country", label: "Country" },
+                  { key: "kind", label: "Type" },
+                  { key: "note", label: "Note", aliases: ["Note / post idea"] },
+                ]}
+                onRows={async (list) => {
+                  for (const r of list) await custom.add({ ...r, kind: r.kind || "Company / industry" });
+                }}
+              />
+            )}
             <Button size="sm" onClick={exportCsv} disabled={!rows.length}>
               <Download className="size-4" /> CSV
             </Button>

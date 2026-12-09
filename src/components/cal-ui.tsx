@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Table2, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Table2, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { CalKind, CalRecord } from "@/lib/cal";
@@ -529,3 +529,105 @@ export function SheetTabs({ names, active, counts, onPick, extra }: { names: str
 }
 
 export const frame = "overflow-hidden rounded-xl border-2 border-ink bg-surface shadow-[var(--shadow)]";
+
+/* ------------------------------------------------------------------ CSV import */
+
+export type ImportField = { key: string; label: string; /** other header names accepted for this column */ aliases?: string[]; /** several values in one cell (comma, semicolon or + between them) */ multi?: boolean; /** turn the cell into a date (yyyy-mm-dd) */ date?: boolean };
+type Rec = Record<string, string | string[]>;
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+const p2 = (n: number | string) => String(n).padStart(2, "0");
+
+/** 2026-12-10, 10-12-2026, 10/12/26, 10-Dec-26 or 10 December 2026 all become 2026-12-10. Returns "" if it is not a date. */
+export function toIsoDate(raw: string): string {
+  const s = raw.trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) return `${m[1]}-${p2(m[2])}-${p2(m[3])}`;
+  m = s.match(/^(\d{1,2})[-/.\s]+(\d{1,2})[-/.\s]+(\d{2,4})$/);
+  if (m) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${p2(m[2])}-${p2(m[1])}`;
+  m = s.match(/^(\d{1,2})[-/.\s]+([A-Za-z]{3,})[-/.,\s]+(\d{2,4})$/);
+  if (m) {
+    const mo = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase());
+    if (mo >= 0) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${p2(mo + 1)}-${p2(m[1])}`;
+  }
+  return "";
+}
+
+/** Import rows from a CSV file (the same columns the CSV button exports). `onRows` saves them; the message shows how many went in. */
+export function ImportCsv({ fields, onRows, disabled, label = "Import CSV" }: { fields: ImportField[]; onRows: (rows: Rec[]) => Promise<void>; disabled?: boolean; label?: string }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const run = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      if (/\.xlsx?$/i.test(file.name)) throw new Error("Save the sheet as CSV first (File > Save as > CSV), then import it.");
+      const { parseCsv } = await import("@/lib/csv");
+      const table = parseCsv(await file.text());
+      if (table.length < 2) throw new Error("The file has no rows under the header line.");
+      const heads = table[0].map(norm);
+      const at = new Map<string, number>();
+      for (const f of fields) {
+        const names = [f.label, f.key, ...(f.aliases ?? [])].map(norm);
+        const i = heads.findIndex((h) => names.includes(h));
+        if (i >= 0) at.set(f.key, i);
+      }
+      if (!at.size) throw new Error(`No known columns found. The first line should have headers such as: ${fields.slice(0, 4).map((f) => f.label).join(", ")}.`);
+      const out: Rec[] = [];
+      let badDates = 0;
+      for (const line of table.slice(1)) {
+        const rec: Rec = {};
+        for (const f of fields) {
+          const i = at.get(f.key);
+          const raw = i === undefined ? "" : (line[i] ?? "").trim().replace(/^'(?=[=+\-@])/, "");
+          if (f.date) {
+            const d = raw ? toIsoDate(raw) : "";
+            if (raw && !d) badDates++;
+            rec[f.key] = d;
+          } else rec[f.key] = f.multi ? raw.split(/[,;+|]/).map((x) => x.trim()).filter(Boolean) : raw;
+        }
+        if (Object.values(rec).some((v) => (Array.isArray(v) ? v.length : v))) out.push(rec);
+      }
+      if (!out.length) throw new Error("No usable rows found.");
+      await onRows(out);
+      const ignored = table[0].filter((_, i) => ![...at.values()].includes(i) && table[0][i].trim());
+      setMsg({
+        ok: true,
+        text: `Imported ${out.length} row${out.length === 1 ? "" : "s"}.${badDates ? ` ${badDates} date${badDates === 1 ? "" : "s"} could not be read and were left blank.` : ""}${ignored.length ? ` Ignored columns: ${ignored.join(", ")}.` : ""}`,
+      });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error && e.message ? e.message : "Import failed." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <label className={cn("inline-flex h-8 items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold shadow-[2px_2px_0_var(--ink)]", disabled || busy ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:-translate-x-px hover:-translate-y-px")}>
+        <Upload className="size-4" /> {busy ? "Importing…" : label}
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          disabled={disabled || busy}
+          className="sr-only"
+          onChange={(e) => {
+            void run(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {msg && (
+        <div role="status" className={cn("fixed bottom-4 right-4 z-50 max-w-sm rounded-[4px] border-2 border-ink px-3 py-2 text-[13px] text-[#111] shadow-[var(--shadow)]", msg.ok ? "bg-[#8fe5b0]" : "bg-[#ffb4ab]")}>
+          {msg.text}{" "}
+          <button type="button" onClick={() => setMsg(null)} className="ml-1 text-xs font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

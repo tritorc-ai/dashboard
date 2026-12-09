@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Button, PageHeader } from "@/components/ui";
-import { Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow, type Tone } from "@/components/cal-ui";
+import { ImportCsv, Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow, type Tone } from "@/components/cal-ui";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { CONTENT_STATUS, CONTENT_TYPES } from "@/lib/cal";
 
@@ -78,6 +78,22 @@ export default function ContentCalendarPage() {
           <>
             <MonthNav cursor={cursor} onChange={setCursor} today={today} />
             <ViewToggle view={view} onChange={setView} />
+            {canEdit && (
+              <ImportCsv
+                fields={[
+                  { key: "date", label: "Date", aliases: ["Publish date"], date: true },
+                  { key: "title", label: "Title", aliases: ["Title / topic", "Topic"] },
+                  { key: "type", label: "Type" },
+                  { key: "owner", label: "Owner", aliases: ["Writer", "Writer / owner"] },
+                  { key: "status", label: "Status" },
+                  { key: "link", label: "Link", aliases: ["Draft / live link"] },
+                  { key: "notes", label: "Notes" },
+                ]}
+                onRows={async (list) => {
+                  for (const r of list) await cal.add({ ...r, type: r.type || (tab !== ALL ? tab : "Blog"), status: r.status || "Idea" });
+                }}
+              />
+            )}
             <Button size="sm" onClick={exportCsv} disabled={!rows.length}>
               <Download className="size-4" /> CSV
             </Button>

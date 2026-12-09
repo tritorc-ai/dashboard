@@ -7,7 +7,7 @@ import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useData } from "@/components/data-provider";
 import { FestivalStrip } from "@/components/festival-strip";
-import { Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, platformTone, statusTone, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow } from "@/components/cal-ui";
+import { ImportCsv, Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, platformTone, statusTone, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow } from "@/components/cal-ui";
 import { useDashboard } from "@/lib/use-dashboard";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { fmtNum, ymd } from "@/lib/metrics";
@@ -202,6 +202,22 @@ export default function PlanningCalendarPage() {
               <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border-2 border-ink bg-surface px-2.5 text-[13px] font-semibold">
                 <input type="checkbox" checked={empty} onChange={(e) => setEmpty(e.target.checked)} /> Days with no post
               </label>
+            )}
+            {canEdit && (
+              <ImportCsv
+                fields={[
+                  { key: "date", label: "Date", date: true },
+                  { key: "topic", label: "Topic", aliases: ["Idea", "Title"] },
+                  { key: "format", label: "Format" },
+                  { key: "platforms", label: "Platform", aliases: ["Platforms", "Medium"], multi: true },
+                  { key: "status", label: "Status" },
+                  { key: "docLink", label: "Document link", aliases: ["Doc link"] },
+                  { key: "refLink", label: "Reference links", aliases: ["Reference link", "Reference"] },
+                ]}
+                onRows={async (list) => {
+                  for (const r of list) await plan.add({ ...r, status: r.status || "Planned", platforms: (r.platforms as string[]).length ? r.platforms : ["LinkedIn"] });
+                }}
+              />
             )}
             <Button size="sm" onClick={exportCsv} disabled={!rows.length}>
               <Download className="size-4" /> CSV
