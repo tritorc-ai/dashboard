@@ -49,6 +49,9 @@ export default function FestivalsPage() {
   const custom = useCal("festival");
   const hidden = useCal("hidden");
   const plan = useCal("plan");
+  const postdates = useCal("postdate");
+  /** posting date being typed on a public-holiday row, until the cell loses focus */
+  const [draft, setDraft] = useState<Record<string, string>>({});
   const { canEdit } = useMe();
   const month = monthKey(cursor);
 
@@ -96,11 +99,16 @@ export default function FestivalsPage() {
   /** festivals that already have a row in the planning calendar (by the "source" the button writes) */
   const inPlan = useMemo(() => new Set((plan.rows ?? []).map((r) => String(r.source ?? "")).filter(Boolean)), [plan.rows]);
 
+  /** posting dates changed by hand on public-holiday rows, by festival id */
+  const overrides = useMemo(() => new Map((postdates.rows ?? []).map((r) => [r.id, String(r.postDate ?? "")])), [postdates.rows]);
+  const feedIds = useMemo(() => new Set((feed ?? []).map((f) => f.id)), [feed]);
+
   const rows = useMemo<FestRow[]>(() => {
     const out: FestRow[] = [];
     for (const f of feed ?? []) {
       if (gone.has(`fest:${f.id}`) || (publicOnly && f.kind !== "p")) continue;
-      out.push({ id: f.id, date: f.date, readOnly: true, tone: KIND_TONE[f.kind], values: { date: f.date, postDate: shiftDay(f.date, -lead), name: f.name + (f.tentative ? " (date may shift)" : ""), country: COUNTRIES[f.country] ?? f.country, kind: KIND_LABEL[f.kind], note: f.tentative ? "Moon sighting decides the day" : "" } });
+      const postDate = draft[f.id] ?? (overrides.get(f.id) || shiftDay(f.date, -lead));
+      out.push({ id: f.id, date: f.date, readOnly: true, editableKeys: ["postDate"], tone: KIND_TONE[f.kind], values: { date: f.date, postDate, name: f.name + (f.tentative ? " (date may shift)" : ""), country: COUNTRIES[f.country] ?? f.country, kind: KIND_LABEL[f.kind], note: f.tentative ? "Moon sighting decides the day" : "" } });
     }
     for (const r of custom.rows ?? []) {
       const date = String(r.date ?? "");
@@ -110,7 +118,41 @@ export default function FestivalsPage() {
       out.push({ id: r.id, date, tone: "green", values: { date, postDate, name: String(r.name ?? ""), country: String(r.country ?? ""), kind: String(r.kind ?? ""), note: String(r.note ?? "") } });
     }
     return out.sort((a, b) => a.date.localeCompare(b.date));
-  }, [feed, custom.rows, gone, publicOnly, month, lead]);
+  }, [feed, custom.rows, gone, publicOnly, month, lead, overrides, draft]);
+
+  /** keep an already-planned post on the new posting date */
+  const movePlanned = (id: string, postDate: string) => {
+    const row = (plan.rows ?? []).find((r) => r.source === `festival:${id}`);
+    if (row && postDate && row.date !== postDate) plan.change(row.id, { date: postDate });
+  };
+
+  const editCell = (id: string, key: string, value: string | string[]) => {
+    if (key === "postDate" && feedIds.has(id)) setDraft((d) => ({ ...d, [id]: String(value) }));
+    else custom.edit(id, { [key]: value });
+  };
+
+  const commitCell = async (id: string, key: string, value: string | string[]) => {
+    if (key !== "postDate") return custom.change(id, { [key]: value });
+    const r = rows.find((x) => x.id === id);
+    const def = r?.date ? shiftDay(r.date, -lead) : "";
+    // empty, or the same as the default, means "follow the default" (festival date minus the lead time),
+    // so clicking into the cell and out again stores nothing
+    const v = String(value) === def ? "" : String(value);
+    movePlanned(id, v || def);
+    if (!feedIds.has(id)) return custom.change(id, { postDate: v });
+    try {
+      if (v) await postdates.add({ id, postDate: v });
+      else if (overrides.has(id)) await postdates.remove(id);
+    } catch {
+      /* the error is shown below */
+    } finally {
+      setDraft((d) => {
+        const next = { ...d };
+        delete next[id];
+        return next;
+      });
+    }
+  };
 
   const addToPlan = async (r: FestRow) => {
     const key = `festival:${r.id}`;
@@ -183,7 +225,7 @@ export default function FestivalsPage() {
     downloadCsv(`tritorc-festivals-${month}.csv`, toCsv(["Date", "Day", "Posting date", "Festival", "Country", "Type", "Note"], rows.map((r) => [String(r.values.date), weekdayLong(String(r.values.date)), String(r.values.postDate), String(r.values.name), String(r.values.country), String(r.values.kind), String(r.values.note)])));
 
   const countryLabel = (v: string[]) => (!v.length ? "Choose countries" : v.length <= 2 ? v.join(", ") : `${v.slice(0, 2).join(", ")} +${v.length - 2} more`);
-  const err = custom.err || hidden.err || plan.err;
+  const err = custom.err || hidden.err || plan.err || postdates.err;
 
   return (
     <>
@@ -263,8 +305,8 @@ export default function FestivalsPage() {
             canEdit={canEdit}
             loading={feed === null}
             empty="No festivals this month for the chosen countries."
-            onEdit={(id, key, value) => custom.edit(id, { [key]: value })}
-            onCommit={(id, key, value) => custom.change(id, { [key]: value })}
+            onEdit={editCell}
+            onCommit={(id, key, value) => void commitCell(id, key, value)}
             onRemove={(r) => void remove(r)}
             removeLabel={(r) => (r.readOnly ? "Remove from the calendar" : "Delete row")}
             onAdd={() => void add()}
@@ -273,7 +315,7 @@ export default function FestivalsPage() {
         </div>
       )}
       <p className="mt-3 text-xs text-muted">
-        India and Gulf dates come from timeanddate.com; other countries from the public Nager.Date holiday service. Islamic festivals are marked because the exact day follows the moon sighting. The posting date follows the lead time you pick; on your own rows you can type a different one. Changing the countries also changes what the reminders show.
+        India and Gulf dates come from timeanddate.com; other countries from the public Nager.Date holiday service. Islamic festivals are marked because the exact day follows the moon sighting. The posting date follows the lead time you pick; click a posting date to change it for one festival (clear it to go back to the default). A post already in the planning calendar moves with it. Changing the countries also changes what the reminders show.
       </p>
     </>
   );

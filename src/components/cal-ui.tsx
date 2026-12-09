@@ -350,6 +350,8 @@ export interface SheetRow {
   /** column that opens the row (a post's drawer) */
   openKey?: string;
   tone?: Tone;
+  /** columns that stay editable on a read-only row (e.g. the posting date of a public holiday) */
+  editableKeys?: string[];
   /** button shown in an "action" column (e.g. add a festival to the planning calendar) */
   action?: { label: string; doneLabel?: string; done?: boolean; busy?: boolean; onClick: () => void };
 }
@@ -409,7 +411,7 @@ export function Sheet({
               <td className="sticky left-0 z-[1] border border-line bg-surface-2 px-2 text-[11px] font-semibold text-muted">{idx + 1}</td>
               {cols.map((c) => {
                 const v = r.values[c.key];
-                const editable = canEdit && !r.readOnly && c.type !== "day" && c.type !== "static";
+                const editable = canEdit && (!r.readOnly || !!r.editableKeys?.includes(c.key)) && c.type !== "day" && c.type !== "static";
                 const td = cn("border border-line p-0", c.align === "left" || c.type === "long" || c.type === "text" ? "text-left" : "text-center");
                 if (c.type === "action") {
                   const a = r.action;
