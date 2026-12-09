@@ -1,5 +1,5 @@
 /** Shared definitions for the calendars (planning, content, festivals) and the lists the admin keeps (media, hidden items). */
-export type CalKind = "plan" | "content" | "festival" | "media" | "hidden";
+export type CalKind = "plan" | "content" | "festival" | "media" | "hidden" | "postdate";
 
 export interface CalRecord {
   id: string;
@@ -15,6 +15,8 @@ export const CAL_FIELDS: Record<CalKind, string[]> = {
   festival: ["date", "name", "country", "kind", "note", "postDate"],
   media: ["name"],
   hidden: ["label", "kind"],
+  // posting dates changed by hand on public-holiday rows (which come from a feed); the row id is the festival id
+  postdate: ["postDate"],
 };
 
 export const isCalKind = (k: string): k is CalKind => k in CAL_FIELDS;
