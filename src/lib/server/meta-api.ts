@@ -17,10 +17,16 @@ const TTL_MS = 10 * 60 * 1000;
 const MAX_POSTS = 150; // per platform, newest first
 const CONCURRENCY = 5;
 
+/** A past day's follower total (Facebook: reported by Meta; Instagram: worked back from today's count). */
+export interface FollowerDay {
+  date: string;
+  followers: number;
+}
+
 export interface MetaLive {
   syncedAt: string;
-  facebook?: { followers: number | null; posts: Post[] };
-  instagram?: { followers: number | null; posts: Post[] };
+  facebook?: { followers: number | null; posts: Post[]; history: FollowerDay[] };
+  instagram?: { followers: number | null; posts: Post[]; history: FollowerDay[] };
   audience: AudienceRow[];
   /** Non-fatal problems (a metric or breakdown Meta refused) */
   warnings: string[];
@@ -95,7 +101,7 @@ async function paginate<T>(first: string, params: Record<string, string>, token:
 }
 
 interface InsightsResponse {
-  data?: { name: string; values?: { value: number | Record<string, number> }[]; total_value?: { value: number } }[];
+  data?: { name: string; values?: { value: number | Record<string, number>; end_time?: string }[]; total_value?: { value: number } }[];
 }
 
 /** One insight metric for one object. Returns null when Meta refuses it. */
@@ -112,6 +118,54 @@ async function insight(id: string, metric: string, token: string, r: Redactor, w
 }
 
 /* ---------- Facebook ---------- */
+
+/** Meta labels a daily value with the END of its day: shift back one day to get the day it describes. */
+const dayOf = (endTime: string) => new Date(Date.parse(endTime) - 86_400_000).toISOString().slice(0, 10);
+const HISTORY_DAYS = 29;
+
+/** Facebook reports the Page's total follows per day, so the past month can be backfilled exactly. */
+async function fbFollowerHistory(pageId: string, token: string, r: Redactor, warnings: Set<string>): Promise<FollowerDay[]> {
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const res = await graph<InsightsResponse>(`${pageId}/insights`, { metric: "page_follows", period: "day", since: String(now - HISTORY_DAYS * 86_400), until: String(now) }, token, r);
+    const today = new Date().toISOString().slice(0, 10);
+    return (res.data?.[0]?.values ?? [])
+      .filter((v): v is { value: number; end_time: string } => typeof v.value === "number" && !!v.end_time)
+      .map((v) => ({ date: dayOf(v.end_time), followers: v.value }))
+      .filter((p) => p.date < today);
+  } catch (e) {
+    warnings.add(`follower history: ${e instanceof Error ? e.message : "failed"}`);
+    return [];
+  }
+}
+
+/**
+ * Instagram reports new followers per day, not a total. Work backwards from today's count: the total at the end of a day is
+ * the next day's total minus that next day's new followers. Unfollows are not reported, so older days are close, not exact.
+ */
+async function igFollowerHistory(igId: string, current: number, token: string, r: Redactor, warnings: Set<string>): Promise<FollowerDay[]> {
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const res = await graph<InsightsResponse>(`${igId}/insights`, { metric: "follower_count", period: "day", since: String(now - HISTORY_DAYS * 86_400), until: String(now) }, token, r);
+    const gains = new Map<string, number>();
+    for (const v of res.data?.[0]?.values ?? []) if (typeof v.value === "number" && v.end_time) gains.set(dayOf(v.end_time), v.value);
+    const today = new Date().toISOString().slice(0, 10);
+    const days = [...gains.keys()].filter((d) => d < today).sort().reverse();
+    const out: FollowerDay[] = [];
+    let total = current;
+    let next = today;
+    for (const d of days) {
+      total -= gains.get(next) ?? 0; // total at the end of day d = the next day's total minus that next day's new followers
+      out.push({ date: d, followers: total });
+      next = d;
+    }
+    return out;
+  } catch (e) {
+    warnings.add(`follower history: ${e instanceof Error ? e.message : "failed"}`);
+    return [];
+  }
+}
+
 
 interface FbPost {
   id: string;
@@ -194,7 +248,7 @@ async function fetchFacebook(pageId: string, userToken: string, r: Redactor, war
     };
   });
 
-  return { followers: await followersP, posts };
+  return { followers: await followersP, posts, history: await fbFollowerHistory(pageId, token, r, warnings) };
 }
 
 /* ---------- Instagram ---------- */
@@ -266,7 +320,8 @@ async function fetchInstagram(igId: string, token: string, r: Redactor, warnings
     };
   });
 
-  return { followers: await followersP, posts };
+  const followers = await followersP;
+  return { followers, posts, history: followers != null ? await igFollowerHistory(igId, followers, token, r, warnings) : [] };
 }
 
 /** Instagram follower demographics -> the same rows the Audience page already draws. */

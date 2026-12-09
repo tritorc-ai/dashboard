@@ -5,6 +5,7 @@ import { fetchMeta, type MetaLive } from "./meta-api";
 import { fetchMetaAds } from "./meta-ads";
 import { fetchYouTube } from "./youtube-api";
 import { readLinks } from "./utm-store";
+import { mergeFollowerHistory } from "./follower-store";
 
 /**
  * Dataset = platform exports (history, private analytics) + live API data (fresh numbers).
@@ -61,6 +62,20 @@ export async function buildDataset(opts: { force?: boolean } = {}): Promise<Data
       : { note: "Not connected — add META_IG_USER_ID to .env.local" };
     if (d) mergeMeta(base, d);
   }
+
+  // The APIs only give today's follower count: keep one point per account per day so growth can be drawn over time.
+  const today = (iso?: string) => iso?.slice(0, 10);
+  const livePoints = base.followers.filter(
+    (f) =>
+      (f.accountId === "yt-main" && yt.data != null && f.date === today(yt.data.syncedAt)) ||
+      (f.accountId === "fb-group" && meta.data?.facebook?.followers != null && f.date === today(meta.data.syncedAt)) ||
+      (f.accountId === "ig-group" && meta.data?.instagram?.followers != null && f.date === today(meta.data.syncedAt)),
+  );
+  const backfill: FollowerPoint[] = [
+    ...(meta.data?.facebook?.history ?? []).map((h) => ({ accountId: "fb-group", ...h })),
+    ...(meta.data?.instagram?.history ?? []).map((h) => ({ accountId: "ig-group", ...h })),
+  ];
+  if (livePoints.length) base.followers = await mergeFollowerHistory(base.followers, livePoints, backfill);
 
   const syncTimes = [yt.data?.syncedAt, meta.data?.syncedAt].filter((x): x is string => !!x).sort();
   if (syncTimes.length) base.updatedAt = syncTimes[syncTimes.length - 1];
