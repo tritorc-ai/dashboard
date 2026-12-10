@@ -13,6 +13,9 @@ export interface FunnelStep {
   aside?: ReactNode;
 }
 
+// literal class names so Tailwind generates them
+const MIN_H: Record<string, string> = { "h-28": "min-h-28", "h-24": "min-h-24", "h-[4.5rem]": "min-h-[4.5rem]" };
+
 const pct = (n: number) => `${n >= 10 ? n.toFixed(0) : n.toFixed(1)}%`;
 
 /**
@@ -41,15 +44,15 @@ export function FunnelChart({
   };
 
   return (
-    <ol className="space-y-1" aria-label="Funnel">
+    <ol className="space-y-0.5" aria-label="Funnel">
       {steps.map((s, i) => {
         const top = widthOf(i);
         const bottom = i < steps.length - 1 ? widthOf(i + 1) : top * 0.82;
         const prev = i > 0 ? steps[i - 1].value : null;
         const conv = prev ? (s.value / prev) * 100 : null;
         return (
-          <li key={s.label} className="grid items-center gap-x-5 gap-y-1 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-            <div className={cn("relative", rowHeight)}>
+          <li key={s.label} className="grid items-stretch gap-x-5 gap-y-1 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <div className={cn("relative self-stretch", MIN_H[rowHeight] ?? "min-h-[4.5rem]")}>
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
                 <polygon
                   points={`${50 - top / 2},0 ${50 + top / 2},0 ${50 + bottom / 2},100 ${50 - bottom / 2},100`}
@@ -61,11 +64,15 @@ export function FunnelChart({
                 <div className="tabular text-lg font-bold leading-tight">{s.text ?? Math.round(s.value).toLocaleString("en-IN")}</div>
               </div>
             </div>
-            <div className="min-w-0 text-sm">
+            <div className="flex min-w-0 items-center py-1 text-sm"><div className="min-w-0 flex-1">
               {s.aside ??
                 (showConversion && (
                   <span className="text-muted">
-                    {conv != null ? (
+                    {conv != null && conv > 100 ? (
+                      <>
+                        <b className="tabular text-ink">{pct(conv)}</b> of the step above (more than it, so this step is not a drop-off)
+                      </>
+                    ) : conv != null ? (
                       <>
                         <b className="tabular text-ink">{pct(conv)}</b> of the step above · {pct(100 - conv)} drop off
                       </>
@@ -74,7 +81,7 @@ export function FunnelChart({
                     )}
                   </span>
                 ))}
-            </div>
+            </div></div>
           </li>
         );
       })}

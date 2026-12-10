@@ -39,7 +39,7 @@ function pick(kind: CalKind, input: Record<string, unknown>, into: Record<string
 export async function createCal(kind: CalKind, input: Record<string, unknown>): Promise<CalRecord> {
   const list = await readCal(kind);
   // hidden items and posting dates are keyed by the item they belong to, so saving twice replaces the first
-  const id = (kind === "hidden" || kind === "postdate") && input.id ? text(input.id, 200) : "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const id = (kind === "hidden" || kind === "postdate" || kind === "emailstage") && input.id ? text(input.id, 200) : "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const row: CalRecord = { id };
   pick(kind, input, row);
   await writeCal(kind, [...list.filter((r) => r.id !== id), row]);

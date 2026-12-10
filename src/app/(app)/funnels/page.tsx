@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Badge, Card, CardHeader, Empty, PageHeader, Segmented, Select } from "@/components/ui";
 import { FunnelChart, Stat, type FunnelStep } from "@/components/funnel-ui";
+import { EmailFunnel } from "@/components/email-funnel";
 import { PageLoading } from "@/components/loading";
 import { useDashboard } from "@/lib/use-dashboard";
 import { fmtCompact, fmtNum, fmtPct, ymd } from "@/lib/metrics";
@@ -25,6 +26,38 @@ import { buildSampleLeads } from "@/lib/sample-leads";
 import type { FunnelStage } from "@/lib/types";
 
 type Tab = "content" | "sales";
+type ContentKind = "social" | "email";
+
+/** Two date boxes that replace the page period on the funnels. */
+function DateRangeBar({ custom, setCustom, pageFrom, pageTo }: { custom: { on: boolean; from: string; to: string }; setCustom: (c: { on: boolean; from: string; to: string }) => void; pageFrom: string; pageTo: string }) {
+  const box = "h-8 rounded-[4px] border-2 border-ink bg-surface px-2 text-[13px] font-semibold outline-none focus:border-brand";
+  const bad = custom.on && custom.from > custom.to;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <Segmented
+        label="Period"
+        value={custom.on ? "custom" : "page"}
+        onChange={(v) => setCustom({ ...custom, on: v === "custom", from: custom.from || pageFrom, to: custom.to || pageTo })}
+        options={[
+          { value: "page", label: "Page period" },
+          { value: "custom", label: "Custom dates" },
+        ]}
+      />
+      {custom.on ? (
+        <>
+          <input type="date" aria-label="From date" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom({ ...custom, from: e.target.value })} className={box} />
+          <span className="text-sm text-muted">to</span>
+          <input type="date" aria-label="To date" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom({ ...custom, to: e.target.value })} className={box} />
+          {bad && <span role="alert" className="text-sm text-bad">The start date is after the end date.</span>}
+        </>
+      ) : (
+        <span className="text-sm text-muted">
+          {pageFrom.split("-").reverse().join("-")} to {pageTo.split("-").reverse().join("-")} (from the filter at the top of the page)
+        </span>
+      )}
+    </div>
+  );
+}
 
 const inr = (n: number | null) => (n == null ? "N/A" : `₹${fmtCompact(n)}`);
 const SLATE = ["#1e2a3d", "#3a4a63", "#5b6b82"];
@@ -267,6 +300,8 @@ export default function FunnelsPage() {
   const [industry, setIndustry] = useState("all");
   const [line, setLine] = useState("all");
   const [source, setSource] = useState("all");
+  const [contentKind, setContentKind] = useState<ContentKind>("social");
+  const [custom, setCustom] = useState({ on: false, from: "", to: "" });
 
   const todayKey = d ? ymd(d.today) : "";
   const sampleLeads = useMemo(() => (todayKey ? buildSampleLeads(new Date(`${todayKey}T00:00:00Z`)) : []), [todayKey]);
@@ -277,7 +312,9 @@ export default function FunnelsPage() {
 
   const view = useMemo(() => {
     if (!ds || !d) return null;
-    const stages = contentFunnel(d.inPeriod);
+    const useCustom = custom.on && !!custom.from && !!custom.to && custom.from <= custom.to;
+    const postsInRange = useCustom ? d.matching.filter((p) => p.publishedAt.slice(0, 10) >= custom.from && p.publishedAt.slice(0, 10) <= custom.to) : d.inPeriod;
+    const stages = contentFunnel(postsInRange);
     const total = {
       ...stages[0],
       reach: stages.reduce((s, x) => s + x.reach, 0),
@@ -287,8 +324,8 @@ export default function FunnelsPage() {
       leads: stages.some((x) => x.leads != null) ? stages.reduce((s, x) => s + (x.leads ?? 0), 0) : null,
     };
 
-    const from = ymd(d.range.from);
-    const to = ymd(d.range.to);
+    const from = useCustom ? custom.from : ymd(d.range.from);
+    const to = useCustom ? custom.to : ymd(d.range.to);
     const inPeriod = leads.filter((l) => l.date >= from && l.date <= to);
     // the product-line table always lists every line, so it ignores the product-line filter but honours the other two
     const sideLeads = inPeriod.filter(
@@ -302,7 +339,7 @@ export default function FunnelsPage() {
     const stageByLine = linesWithPosts
       .map((name) => {
         const posts = { Awareness: 0, Consideration: 0, Decision: 0 } as Record<FunnelStage, number>;
-        for (const p of d.inPeriod) if (productLineOf(p) === name) posts[stageOf(p)]++;
+        for (const p of postsInRange) if (productLineOf(p) === name) posts[stageOf(p)]++;
         return { line: name, posts, sales: salesFunnel(sideLeads.filter((l) => l.productLine === name)) };
       })
       .filter((r) => r.line !== GENERAL_LINE || STAGES.some((s) => r.posts[s] > 0) || r.sales.leads > 0);
@@ -318,9 +355,15 @@ export default function FunnelsPage() {
         source: salesBy(picked, (l) => l.source),
       },
     };
-  }, [ds, d, leads, industry, line, source]);
+  }, [ds, d, leads, industry, line, source, custom]);
 
   if (!ds || !d || !view) return <PageLoading />;
+
+  const pageFrom = ymd(d.range.from);
+  const pageTo = ymd(d.range.to);
+  const rangeOk = custom.on && !!custom.from && !!custom.to && custom.from <= custom.to;
+  const effFrom = rangeOk ? custom.from : pageFrom;
+  const effTo = rangeOk ? custom.to : pageTo;
 
   const filtered = industry !== "all" || line !== "all" || source !== "all";
 
@@ -341,6 +384,22 @@ export default function FunnelsPage() {
           />
         }
       />
+
+      <DateRangeBar custom={custom} setCustom={setCustom} pageFrom={pageFrom} pageTo={pageTo} />
+
+      {tab === "content" && (
+        <div className="mb-4">
+          <Segmented
+            label="Content funnel type"
+            value={contentKind}
+            onChange={setContentKind}
+            options={[
+              { value: "social", label: "Social content" },
+              { value: "email", label: "Email (Brevo)" },
+            ]}
+          />
+        </div>
+      )}
 
       {tab === "sales" && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -369,7 +428,11 @@ export default function FunnelsPage() {
       )}
 
       {tab === "content" ? (
-        <ContentTab stages={view.stages} total={view.total} />
+        contentKind === "email" ? (
+          <EmailFunnel from={effFrom} to={effTo} />
+        ) : (
+          <ContentTab stages={view.stages} total={view.total} />
+        )
       ) : (
         <SalesTab
           stats={view.stats}
