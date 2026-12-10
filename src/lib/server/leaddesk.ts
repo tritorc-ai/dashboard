@@ -74,13 +74,15 @@ export function sourceOf(raw: string): string {
   if (/meta ads/.test(s)) return "Meta Ads";
   if (/social/.test(s)) return "Social Media";
   if (/google ads/.test(s)) return "Google Ads";
-  if (/exhibition|webinar|event/.test(s)) return "Event";
+  if (/exhibition|webinar|event|expo/.test(s)) return "Event";
   if (/email|e-mail|mailer/.test(s)) return "Email";
-  if (/india ?mart|marketplace/.test(s)) return "Marketplace";
+  if (/india ?mart|marketplace|directory/.test(s)) return "Marketplace";
   if (/call|whatsapp/.test(s)) return "Call / WhatsApp";
   if (/form|chat|website|web |quote|lp lead|landing|contact us|product page/.test(s)) return "Website";
   if (/refer/.test(s)) return "Referral";
-  return raw || "Not set";
+  if (!s) return "Not set";
+  if (/data mining|paid campaign/.test(s)) return raw;
+  return "Other"; // contact-list names typed into the source box, e.g. "Steel plant contacts"
 }
 export function industryOf(raw: string): string {
   if (/wind/i.test(raw)) return "Wind";
@@ -118,7 +120,7 @@ function toFunnel(r: Record<string, unknown>, i: number): Lead | null {
     source: sourceOf(str(r["Source"])),
     country: str(r["Country"]),
   };
-  if (quoteDate || quoteVal > 0 || won) {
+  if (quoteDate || quoteVal > 0 || str(r["Quotation No"]) || won) {
     out.quotedOn = quoteDate || day(r["Booking Date"]) || date;
     if (quoteVal > 0) out.quotationValue = quoteVal;
   }
