@@ -59,67 +59,92 @@ async function accessToken(): Promise<string> {
   return j.access_token;
 }
 
-async function get(path: string): Promise<Record<string, unknown>> {
-  const res = await fetch(`${host()}/api/v2/${path}`, { headers: { Authorization: `Bearer ${await accessToken()}` }, cache: "no-store", signal: AbortSignal.timeout(30000) });
-  if (res.status === 401) token = null;
-  if (!res.ok) throw new Error(`Zendesk answered ${res.status}.`);
-  return (await res.json()) as Record<string, unknown>;
-}
-
-async function all<T>(path: string, key: string): Promise<T[]> {
-  const out: T[] = [];
-  for (let page = 1; page <= 80; page++) {
-    const j = await get(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
-    out.push(...((j[key] as T[]) ?? []));
-    if (!j.next_page) break;
-  }
-  return out;
-}
-
-const mins = (v: unknown): number | null => {
-  const m = (v as { calendar?: number | null } | undefined)?.calendar;
-  return typeof m === "number" ? m : null;
+type RawT = { id: number; created_at: string; updated_at: string; status: string; priority?: string; via?: { channel?: string }; tags?: string[]; satisfaction_rating?: { score?: string } };
+type RawM = {
+  ticket_id: number;
+  replies?: number;
+  reopens?: number;
+  solved_at?: string | null;
+  reply_time_in_seconds?: { calendar?: number | null };
+  reply_time_in_minutes?: { calendar?: number | null };
+  full_resolution_time_in_minutes?: { calendar?: number | null };
 };
+type Page = { tickets?: RawT[]; metric_sets?: RawM[]; end_of_stream?: boolean; after_url?: string };
 
-/** Every ticket including archived closed ones (the plain tickets list stops at about four months). */
-async function allTickets<T>(): Promise<T[]> {
-  const out: T[] = [];
-  let url = `${host()}/api/v2/incremental/tickets/cursor.json?start_time=0&per_page=1000`;
-  for (let i = 0; i < 60 && url; i++) {
+async function fetchPage(url: string): Promise<Page> {
+  for (let attempt = 0; ; attempt++) {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken()}` }, cache: "no-store", signal: AbortSignal.timeout(60000) });
     if (res.status === 401) token = null;
+    if (res.status === 429 && attempt < 3) {
+      await new Promise((r) => setTimeout(r, (Number(res.headers.get("retry-after")) || 5) * 1000));
+      continue;
+    }
     if (!res.ok) throw new Error(`Zendesk answered ${res.status}.`);
-    const j = (await res.json()) as { tickets?: T[]; end_of_stream?: boolean; after_url?: string };
-    out.push(...(j.tickets ?? []));
-    url = j.end_of_stream ? "" : (j.after_url ?? "");
+    return (await res.json()) as Page;
   }
-  return out;
 }
 
+/**
+ * Every ticket with its timings, archived closed ones included (the plain tickets list stops at about four months).
+ * Zendesk's incremental export can skip a few tickets, so any ticket number below the highest one that did not come
+ * back is asked for by number; numbers Zendesk no longer has (permanently deleted) simply stay out.
+ */
+async function everything(): Promise<{ tickets: RawT[]; metrics: Map<number, RawM> }> {
+  const tickets = new Map<number, RawT>();
+  const metrics = new Map<number, RawM>();
+  const take = (j: Page) => {
+    for (const t of j.tickets ?? []) tickets.set(t.id, t);
+    for (const m of j.metric_sets ?? []) metrics.set(m.ticket_id, m);
+  };
+  let url = `${host()}/api/v2/incremental/tickets/cursor.json?start_time=0&per_page=1000&include=metric_sets`;
+  for (let i = 0; i < 60 && url; i++) {
+    const j = await fetchPage(url);
+    take(j);
+    url = j.end_of_stream ? "" : (j.after_url ?? "");
+  }
+  const top = Math.max(0, ...tickets.keys());
+  const gaps: number[] = [];
+  for (let id = 1; id < top; id++) if (!tickets.has(id)) gaps.push(id);
+  for (let i = 0; i < gaps.length; i += 100) take(await fetchPage(`${host()}/api/v2/tickets/show_many.json?ids=${gaps.slice(i, i + 100).join(",")}&include=metric_sets`));
+  return { tickets: [...tickets.values()], metrics };
+}
+
+const secs = (iso: string | null | undefined, from: string) => {
+  const a = iso ? Date.parse(iso) : NaN;
+  const b = Date.parse(from);
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.max(0, (a - b) / 1000) : null;
+};
+
 async function build(): Promise<ZdData> {
-  type RawT = { id: number; created_at: string; updated_at: string; status: string; priority?: string; via?: { channel?: string }; tags?: string[]; satisfaction_rating?: { score?: string } };
-  type RawM = { ticket_id: number; replies?: number; reopens?: number; solved_at?: string | null; reply_time_in_minutes?: unknown; full_resolution_time_in_minutes?: unknown };
-  const [tickets, metrics] = await Promise.all([allTickets<RawT>(), all<RawM>("ticket_metrics.json", "ticket_metrics")]);
-  const m = new Map(metrics.map((x) => [x.ticket_id, x]));
-  const out: ZdTicket[] = tickets.filter((t) => t.status !== "deleted").map((t) => {
-    const x = m.get(t.id);
-    return {
-      id: t.id,
-      createdAt: t.created_at,
-      updatedAt: t.updated_at,
-      status: t.status,
-      channel: t.via?.channel ?? "unknown",
-      priority: t.priority ?? "normal",
-      replies: x?.replies ?? 0,
-      reopens: x?.reopens ?? 0,
-      firstReplyMin: mins(x?.reply_time_in_minutes),
-      resolveMin: mins(x?.full_resolution_time_in_minutes),
-      solvedAt: x?.solved_at ?? "",
-      reminded: (t.tags ?? []).some((g) => g.startsWith("messaging_reminder")),
-      satisfaction: t.satisfaction_rating?.score ?? "unoffered",
-      hasMetrics: !!x,
-    };
-  });
+  const { tickets, metrics } = await everything();
+  const out: ZdTicket[] = tickets
+    // Zendesk's own welcome example ("SAMPLE: How does Zendesk work") is not a customer conversation
+    .filter((t) => t.status !== "deleted" && t.via?.channel !== "sample_ticket")
+    .sort((p, q) => p.id - q.id)
+    .map((t) => {
+      const x = metrics.get(t.id);
+      const reply = x?.reply_time_in_seconds?.calendar;
+      const solvedAt = x?.solved_at ?? "";
+      const solvedSecs = secs(solvedAt, t.created_at);
+      const resolveWhole = x?.full_resolution_time_in_minutes?.calendar;
+      return {
+        id: t.id,
+        createdAt: t.created_at,
+        updatedAt: t.updated_at,
+        status: t.status,
+        channel: t.via?.channel ?? "unknown",
+        priority: t.priority ?? "normal",
+        replies: x?.replies ?? 0,
+        reopens: x?.reopens ?? 0,
+        // exact to the second where Zendesk gives seconds, whole minutes otherwise
+        firstReplyMin: typeof reply === "number" ? reply / 60 : typeof x?.reply_time_in_minutes?.calendar === "number" ? x.reply_time_in_minutes.calendar : null,
+        resolveMin: typeof resolveWhole === "number" ? (solvedSecs != null ? solvedSecs / 60 : resolveWhole) : null,
+        solvedAt,
+        reminded: (t.tags ?? []).some((g) => g.startsWith("messaging_reminder")),
+        satisfaction: t.satisfaction_rating?.score ?? "unoffered",
+        hasMetrics: !!x,
+      };
+    });
   return { configured: true, syncedAt: new Date().toISOString(), agentBase: `${host()}/agent/tickets/`, tickets: out, note: "" };
 }
 

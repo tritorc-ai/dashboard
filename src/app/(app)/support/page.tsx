@@ -18,8 +18,9 @@ const median = (xs: number[]) => {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-/** minutes as 8 min, 3.5 h, 2.1 days */
-const span = (m: number | null) => (m == null ? "-" : m < 90 ? `${Math.round(m)} min` : m < 2880 ? `${(m / 60).toFixed(1)} h` : `${(m / 1440).toFixed(1)} days`);
+/** minutes as 40 s, 3 min 20 s, 8 min, 3.5 h, 2.1 days */
+const span = (m: number | null) =>
+  m == null ? "-" : m < 1 ? `${Math.round(m * 60)} s` : m < 10 ? `${Math.floor(Math.round(m * 60) / 60)} min ${Math.round(m * 60) % 60} s` : m < 90 ? `${Math.round(m)} min` : m < 2880 ? `${(m / 60).toFixed(1)} h` : `${(m / 1440).toFixed(1)} days`;
 const istHour = (iso: string) => new Date(new Date(iso).getTime() + 19800000).getUTCHours();
 const weekStart = (iso: string) => {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);

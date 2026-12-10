@@ -92,8 +92,10 @@ const queued = new Set<string>();
 const failedAt = new Map<string, number>();
 /** when each recent day was last re-read: Runo can still adjust the last few days after they end */
 const refreshedAt = new Map<string, number>();
-const RECENT_DAYS = 3;
-const REFRESH_MS = 60 * 60 * 1000;
+/** the last 3 days are re-read hourly, days 4 to 14 once a day (calls recorded on an agent's phone can reach Runo late) */
+const HOURLY_DAYS = 3;
+const DAILY_DAYS = 14;
+const HOUR = 60 * 60 * 1000;
 let worker: Promise<void> | null = null;
 let lastError = "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -117,7 +119,9 @@ function startWorker() {
       const d = queue.shift()!;
       queued.delete(d);
       try {
-        store[d] = await fetchDayRetry(d);
+        const fresh = await fetchDayRetry(d);
+        // a day that had calls does not become empty: treat that as a hiccup on Runo's side and keep what we had
+        if (fresh.length || !store[d]?.length) store[d] = fresh;
         refreshedAt.set(d, Date.now());
         failedAt.delete(d);
         lastError = "";
@@ -145,10 +149,11 @@ export async function getRuno(from: string, to: string): Promise<RunoData> {
   const store = load();
   const missing: string[] = [];
   for (let d = from; d <= end; d = addDays(d, 1)) if (!store[d]) missing.push(d);
-  // the last few days are re-read about once an hour (the old copy stays on screen until the new one arrives)
-  for (let i = 0; i < RECENT_DAYS; i++) {
+  // recent days are re-read now and then (the old copy stays on screen until the new one arrives)
+  for (let i = 0; i < DAILY_DAYS; i++) {
     const d = addDays(last, -i);
-    if (d >= from && d <= end && store[d] && Date.now() - (refreshedAt.get(d) ?? 0) > REFRESH_MS) missing.push(d);
+    const every = i < HOURLY_DAYS ? HOUR : 24 * HOUR;
+    if (d >= from && d <= end && store[d] && Date.now() - (refreshedAt.get(d) ?? 0) > every) missing.push(d);
   }
   // newest first; a day that failed is tried again after five minutes
   for (const d of missing.reverse()) {
