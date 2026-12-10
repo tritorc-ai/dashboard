@@ -35,7 +35,7 @@ export interface ZdData {
   note: string;
 }
 
-const TTL = 10 * 60 * 1000;
+const TTL = 60 * 1000;
 let cache: { at: number; value: ZdData } | null = null;
 let running: Promise<ZdData> | null = null;
 let token: { at: number; value: string } | null = null;
@@ -123,7 +123,7 @@ async function build(): Promise<ZdData> {
   return { configured: true, syncedAt: new Date().toISOString(), agentBase: `${host()}/agent/tickets/`, tickets: out, note: "" };
 }
 
-/** Cached for ten minutes; if Zendesk is briefly unreachable the last good copy is shown. */
+/** Cached for one minute; if Zendesk is briefly unreachable the last good copy is shown. */
 export async function getZendesk(force = false): Promise<ZdData> {
   if (!zendeskConfigured()) return { configured: false, syncedAt: "", agentBase: "", tickets: [], note: "" };
   if (!force && cache && Date.now() - cache.at < TTL) return cache.value;
