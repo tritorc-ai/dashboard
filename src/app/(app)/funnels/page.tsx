@@ -130,10 +130,10 @@ function ContentTab({ stages, total }: { stages: StageStats[]; total: StageStats
       <Card>
         <CardHeader
           title="Engagement funnel"
-          hint="What the audience did with these posts: from seeing them to becoming a lead. The shape is logarithmic (reach is far larger than leads); read the numbers, not the widths."
+          hint="What the audience did with these posts: from seeing them to becoming a lead. The shape only shows the order of the steps; the widths are not to scale, so read the numbers. A step can be larger than the one above it (for example link clicks, which also count clicks that are not engagements)."
         />
         {journeySteps.length > 1 ? (
-          <FunnelChart steps={journeySteps} scale="log" />
+          <FunnelChart steps={journeySteps} scale="even" rowHeight="h-24" />
         ) : (
           <Empty>Not enough engagement data for this selection</Empty>
         )}
