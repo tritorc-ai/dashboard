@@ -10,9 +10,10 @@ export function usePeriod(defaultDays: number, presets: number[]): { range: { fr
   const [pick, setPick] = useState(String(defaultDays));
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const today = useMemo(() => iso(new Date()), []);
+  const [now] = useState(() => Date.now());
+  const today = useMemo(() => iso(new Date(now)), [now]);
 
-  const preset = (n: number) => iso(new Date(Date.now() - (n - 1) * 864e5));
+  const preset = (n: number) => iso(new Date(now - (n - 1) * 864e5));
   const custom = pick === "custom";
   const range = custom && from && to && from <= to ? { from, to } : custom ? { from: preset(defaultDays), to: today } : { from: preset(Number(pick)), to: today };
   const box = "h-8 rounded-[4px] border-2 border-ink bg-surface px-2 text-[13px] font-semibold outline-none focus:border-brand";

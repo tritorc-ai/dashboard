@@ -159,8 +159,10 @@ export async function getRuno(from: string, to: string): Promise<RunoData> {
       continue;
     }
     for (const r of store[d]) {
+      // rows with no call type and no talk time are not calls: Runo's own screens leave them out
+      if (!r.ty && !r.d) continue;
       const type = r.ty === "outgoing" || r.ty === "incoming" || r.ty === "missed" ? r.ty : "other";
-      calls.push({ t: r.t, d: r.d, type, agent: r.a || "Unknown", who: r.p.replace(/D/g, "").slice(-4), name: r.n });
+      calls.push({ t: r.t, d: r.d, type, agent: r.a || "Unknown", who: r.p.replace(/\D/g, "").slice(-4), name: r.n });
     }
   }
   if (failed.length && failed.length === missing.length && lastError) throw new Error(lastError);

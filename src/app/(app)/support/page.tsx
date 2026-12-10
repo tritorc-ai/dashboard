@@ -31,6 +31,7 @@ export default function SupportPage() {
   const [data, setData] = useState<ZdData | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [now] = useState(() => Date.now());
   const { range, bar } = usePeriod(365, [30, 90, 180, 365]);
 
   const load = useCallback(async (refresh = false) => {
@@ -55,7 +56,8 @@ export default function SupportPage() {
 
   const s = useMemo(() => {
     const open = tickets.filter((t) => t.status !== "closed" && t.status !== "solved");
-    const answered = tickets.filter((t) => t.replies > 0);
+    const measured = tickets.filter((t) => t.hasMetrics);
+    const answered = measured.filter((t) => t.replies > 0);
     const weeks = new Map<string, number>();
     const hours = Array.from({ length: 24 }, () => 0);
     for (const t of tickets) {
@@ -67,11 +69,12 @@ export default function SupportPage() {
     return {
       open,
       answered,
+      measured: measured.length,
       idle: tickets.filter((t) => t.reminded).length,
       reopened: tickets.filter((t) => t.reopens > 0).length,
       medReply: median(fr),
       medResolve: median(tickets.map((t) => t.resolveMin).filter((x): x is number => x != null)),
-      avgReplies: tickets.length ? tickets.reduce((a, t) => a + t.replies, 0) / tickets.length : 0,
+      avgReplies: measured.length ? measured.reduce((a, t) => a + t.replies, 0) / measured.length : 0,
       weeks: [...weeks].sort((a, b) => a[0].localeCompare(b[0])).slice(-26),
       hours,
       speed: [
@@ -79,7 +82,7 @@ export default function SupportPage() {
         { label: "5 to 60 minutes", value: bucket(5, 60) },
         { label: "1 to 24 hours", value: bucket(60, 1440) },
         { label: "Over 1 day", value: bucket(1440, Infinity) },
-        { label: "No reply yet", value: tickets.length - fr.length },
+        { label: "No reply yet", value: measured.length - fr.length },
       ],
       oldestOpen: [...open].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, 20),
     };
@@ -119,7 +122,7 @@ export default function SupportPage() {
             {[
               { label: "Conversations", value: n(total), sub: `${n(data.tickets.length)} since the start` },
               { label: "Still open", value: n(s.open.length), sub: `${pct(s.open.length, total)} of the period` },
-              { label: "We replied to", value: pct(s.answered.length, total), sub: `${n(s.answered.length)} conversations` },
+              { label: "We replied to", value: pct(s.answered.length, s.measured), sub: `${n(s.answered.length)} of ${n(s.measured)} with reply data` },
               { label: "Median first reply", value: span(s.medReply), sub: "from the customer's first message" },
               { label: "Median time to solve", value: span(s.medResolve), sub: "solved conversations only" },
               { label: "Replies per chat", value: s.avgReplies.toFixed(1), sub: `${n(s.reopened)} reopened` },
@@ -183,7 +186,7 @@ export default function SupportPage() {
                           </a>
                         </td>
                         <td className="whitespace-nowrap py-2 pr-3">{fmtDate(t.createdAt)}</td>
-                        <td className="py-2 pr-3 text-right">{span((Date.now() - new Date(t.createdAt).getTime()) / 60000)}</td>
+                        <td className="py-2 pr-3 text-right">{span((now - new Date(t.createdAt).getTime()) / 60000)}</td>
                         <td className="py-2 pr-3 text-right">{t.replies}</td>
                         <td className="py-2 text-muted">{t.replies === 0 ? "Never replied to" : t.reminded ? "Customer went quiet" : ""}</td>
                       </tr>

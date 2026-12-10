@@ -22,6 +22,8 @@ export interface ZdTicket {
   /** the customer went quiet and Zendesk sent reminders */
   reminded: boolean;
   satisfaction: string;
+  /** false for archived tickets: Zendesk keeps no reply or resolve timings for them */
+  hasMetrics: boolean;
 }
 export interface ZdData {
   configured: boolean;
@@ -79,12 +81,27 @@ const mins = (v: unknown): number | null => {
   return typeof m === "number" ? m : null;
 };
 
+/** Every ticket including archived closed ones (the plain tickets list stops at about four months). */
+async function allTickets<T>(): Promise<T[]> {
+  const out: T[] = [];
+  let url = `${host()}/api/v2/incremental/tickets/cursor.json?start_time=0&per_page=1000`;
+  for (let i = 0; i < 60 && url; i++) {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken()}` }, cache: "no-store", signal: AbortSignal.timeout(60000) });
+    if (res.status === 401) token = null;
+    if (!res.ok) throw new Error(`Zendesk answered ${res.status}.`);
+    const j = (await res.json()) as { tickets?: T[]; end_of_stream?: boolean; after_url?: string };
+    out.push(...(j.tickets ?? []));
+    url = j.end_of_stream ? "" : (j.after_url ?? "");
+  }
+  return out;
+}
+
 async function build(): Promise<ZdData> {
   type RawT = { id: number; created_at: string; updated_at: string; status: string; priority?: string; via?: { channel?: string }; tags?: string[]; satisfaction_rating?: { score?: string } };
   type RawM = { ticket_id: number; replies?: number; reopens?: number; solved_at?: string | null; reply_time_in_minutes?: unknown; full_resolution_time_in_minutes?: unknown };
-  const [tickets, metrics] = await Promise.all([all<RawT>("tickets.json", "tickets"), all<RawM>("ticket_metrics.json", "ticket_metrics")]);
+  const [tickets, metrics] = await Promise.all([allTickets<RawT>(), all<RawM>("ticket_metrics.json", "ticket_metrics")]);
   const m = new Map(metrics.map((x) => [x.ticket_id, x]));
-  const out: ZdTicket[] = tickets.map((t) => {
+  const out: ZdTicket[] = tickets.filter((t) => t.status !== "deleted").map((t) => {
     const x = m.get(t.id);
     return {
       id: t.id,
@@ -100,6 +117,7 @@ async function build(): Promise<ZdData> {
       solvedAt: x?.solved_at ?? "",
       reminded: (t.tags ?? []).some((g) => g.startsWith("messaging_reminder")),
       satisfaction: t.satisfaction_rating?.score ?? "unoffered",
+      hasMetrics: !!x,
     };
   });
   return { configured: true, syncedAt: new Date().toISOString(), agentBase: `${host()}/agent/tickets/`, tickets: out, note: "" };
