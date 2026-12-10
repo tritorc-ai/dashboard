@@ -175,4 +175,4 @@ export function salesBy(leads: Lead[], key: (l: Lead) => string): { label: strin
 }
 
 /** Sources that are social media platforms (the rest: website, email, events, referrals). */
-export const SOCIAL_SOURCES = ["LinkedIn", "Instagram", "Facebook", "YouTube"];
+export const SOCIAL_SOURCES = ["LinkedIn", "Instagram", "Facebook", "YouTube", "Social Media", "Meta Ads"];

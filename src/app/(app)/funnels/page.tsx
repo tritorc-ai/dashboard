@@ -273,6 +273,8 @@ export default function FunnelsPage() {
   const isSample = !ds?.leads;
   const leads = ds?.leads ?? sampleLeads;
 
+  const sourceOptions = useMemo(() => [...new Set([...["LinkedIn", "Instagram", "Facebook", "YouTube", "Website", "Email", "Event", "Referral"], ...leads.map((l) => l.source)])].filter(Boolean), [leads]);
+
   const view = useMemo(() => {
     if (!ds || !d) return null;
     const stages = contentFunnel(d.inPeriod);
@@ -303,7 +305,7 @@ export default function FunnelsPage() {
         for (const p of d.inPeriod) if (productLineOf(p) === name) posts[stageOf(p)]++;
         return { line: name, posts, sales: salesFunnel(sideLeads.filter((l) => l.productLine === name)) };
       })
-      .filter((r) => r.line !== GENERAL_LINE || STAGES.some((s) => r.posts[s] > 0));
+      .filter((r) => r.line !== GENERAL_LINE || STAGES.some((s) => r.posts[s] > 0) || r.sales.leads > 0);
 
     return {
       stages,
@@ -342,7 +344,8 @@ export default function FunnelsPage() {
 
       {tab === "sales" && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          {isSample && <Badge tone="warn">Sample leads · Lead Desk not connected yet</Badge>}
+          {isSample && <Badge tone="warn">{ds?.live?.leadDesk?.error ? `Sample leads · ${ds.live.leadDesk.error}` : "Sample leads · Lead Desk not connected yet"}</Badge>}
+          {!isSample && ds?.live?.leadDesk?.syncedAt && <Badge tone="neutral">Live from Lead Desk · {leads.length.toLocaleString("en-IN")} leads</Badge>}
           <Select aria-label="Industry" value={industry} onChange={(e) => setIndustry(e.target.value)}>
             <option value="all">All industries</option>
             {INDUSTRIES.map((x) => (
@@ -358,7 +361,7 @@ export default function FunnelsPage() {
           <Select aria-label="Lead source" value={source} onChange={(e) => setSource(e.target.value)}>
             <option value="all">All sources</option>
             <option value="social">Social media only</option>
-            {["LinkedIn", "Instagram", "Facebook", "YouTube", "Website", "Email", "Event", "Referral"].map((x) => (
+            {sourceOptions.map((x) => (
               <option key={x}>{x}</option>
             ))}
           </Select>

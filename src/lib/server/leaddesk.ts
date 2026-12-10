@@ -4,6 +4,8 @@
  * The key stays on the server: the browser only ever talks to /api/leaddesk, which strips e-mail and phone numbers.
  */
 
+import type { Lead } from "../types";
+
 export interface LdLead {
   no: string;
   date: string;
@@ -33,6 +35,8 @@ export interface LeadDesk {
   generatedAt: string;
   kpis: LdKpi[];
   leads: LdLead[];
+  /** the same leads in the shape the Funnels page uses (industry, product line, source, quotation, sale) */
+  funnel: Lead[];
   total: number;
 }
 
@@ -56,6 +60,68 @@ async function call(path: string): Promise<unknown> {
   if (res.status === 503) throw new Error("Lead Desk's API has no key set on its server yet.");
   if (!res.ok) throw new Error(`Lead Desk answered ${res.status}.`);
   return res.json();
+}
+
+const isWonRaw = (r: Record<string, unknown>) => /won|^sale/i.test(str(r["Disposition"])) || num(r["Revenue Generated"]) > 0;
+
+/** Lead Desk's lists are long; the funnel groups them into a few buckets. */
+export function sourceOf(raw: string): string {
+  const s = raw.toLowerCase();
+  if (/linkedin/.test(s)) return "LinkedIn";
+  if (/instagram/.test(s)) return "Instagram";
+  if (/facebook/.test(s)) return "Facebook";
+  if (/youtube/.test(s)) return "YouTube";
+  if (/meta ads/.test(s)) return "Meta Ads";
+  if (/social/.test(s)) return "Social Media";
+  if (/google ads/.test(s)) return "Google Ads";
+  if (/exhibition|webinar|event/.test(s)) return "Event";
+  if (/email marketing|inbound email|outbound email|e-?mail/.test(s)) return "Email";
+  if (/india ?mart|marketplace/.test(s)) return "Marketplace";
+  if (/form|chat|website|web /.test(s)) return "Website";
+  if (/call|whatsapp/.test(s)) return "Call / WhatsApp";
+  if (/refer/.test(s)) return "Referral";
+  return raw || "Not set";
+}
+export function industryOf(raw: string): string {
+  if (/wind/i.test(raw)) return "Wind";
+  if (/steel/i.test(raw)) return "Steel";
+  if (/oil|gas|o ?& ?g|petro|refiner|offshore|pipeline|marine/i.test(raw)) return "Oil and Gas";
+  return "Other";
+}
+export function productLineOfText(text: string): string {
+  if (/hot ?tap|line ?stop|pipeline|freez|flange|clamp|valve|process/i.test(text)) return "Pipeline and Process Services";
+  if (/tube|expander|exchanger|boiler/i.test(text)) return "Tube Tools";
+  if (/lift|hoist|jack|crane|shackle|sling|trolley/i.test(text)) return "Lifting Tools";
+  if (/torque|tension|bolt|wrench|stud|nut ?runner|pneumatic|hydraulic/i.test(text)) return "Controlled Bolting";
+  if (/machin|milling|engg|engineering|service|repair|fabricat/i.test(text)) return "Specialised Engg. Services";
+  return "General / brand";
+}
+
+function toFunnel(r: Record<string, unknown>, i: number): Lead | null {
+  const date = day(r["Date"]);
+  if (!date) return null;
+  const quoteDate = day(r["Quotation Sent Date"]);
+  const quoteVal = num(r["Quote Value INR"]) || num(r["Quotation Value"]);
+  const won = isWonRaw(r);
+  const sale = num(r["Revenue INR"]) || num(r["Revenue Generated"]);
+  const out: Lead = {
+    id: str(r["Lead No"]) || `ld-${i}`,
+    date,
+    company: str(r["Company Name"]),
+    industry: industryOf(str(r["Industry Type"])),
+    productLine: productLineOfText(`${str(r["Product Category"])} ${str(r["Product Name"])} ${str(r["Main Category"])}`),
+    source: sourceOf(str(r["Source"])),
+    country: str(r["Country"]),
+  };
+  if (quoteDate || quoteVal > 0 || won) {
+    out.quotedOn = quoteDate || day(r["Booking Date"]) || date;
+    if (quoteVal > 0) out.quotationValue = quoteVal;
+  }
+  if (won) {
+    out.wonOn = day(r["Booking Date"]) || day(r["Conversion Date"]) || out.quotedOn || date;
+    out.saleValue = sale;
+  }
+  return out;
 }
 
 function toLead(r: Record<string, unknown>): LdLead {
@@ -85,13 +151,15 @@ async function build(): Promise<LeadDesk> {
   const k = (sum as { k?: unknown[][] }).k ?? [];
   const kpis: LdKpi[] = k.map((x) => ({ label: str(x[0]), value: str(x[1]), sub: str(x[2]), good: x[3] === 1 }));
   const coll = (full as { collections?: { leads?: { total?: number; rows?: Record<string, unknown>[] } } }).collections?.leads;
-  const leads = (coll?.rows ?? []).map(toLead).filter((l) => l.date);
-  return { configured: true, generatedAt: new Date().toISOString(), kpis, leads, total: coll?.total ?? leads.length };
+  const rows = coll?.rows ?? [];
+  const leads = rows.map(toLead).filter((l) => l.date);
+  const funnel = rows.map(toFunnel).filter((l): l is Lead => !!l);
+  return { configured: true, generatedAt: new Date().toISOString(), kpis, leads, funnel, total: coll?.total ?? leads.length };
 }
 
 /** Cached for five minutes; if Lead Desk is briefly unreachable the last good copy is served instead of an error. */
 export async function getLeadDesk(force = false): Promise<LeadDesk> {
-  if (!leadDeskConfigured()) return { configured: false, generatedAt: "", kpis: [], leads: [], total: 0 };
+  if (!leadDeskConfigured()) return { configured: false, generatedAt: "", kpis: [], leads: [], funnel: [], total: 0 };
   if (!force && cache && Date.now() - cache.at < TTL) return cache.value;
   running ??= build()
     .then((v) => {

@@ -7,6 +7,7 @@ import { fetchYouTube } from "./youtube-api";
 import { readLinks } from "./utm-store";
 import { mergeFollowerHistory } from "./follower-store";
 import { mergeDaily } from "./daily-store";
+import { getLeadDesk, leadDeskConfigured } from "./leaddesk";
 
 /**
  * Dataset = platform exports (history, private analytics) + live API data (fresh numbers).
@@ -100,6 +101,19 @@ export async function buildDataset(opts: { force?: boolean } = {}): Promise<Data
   ];
   const daily = await mergeDaily(dailyNew);
   if (daily.length) base.daily = daily;
+
+  // Lead Desk (the CRM): real leads, quotations and sales for the sales funnel. A failure here never blocks the rest.
+  if (!leadDeskConfigured()) {
+    live.leadDesk = { note: "Not connected — add LEADDESK_API_URL and LEADDESK_API_KEY to .env.local" };
+  } else {
+    try {
+      const ld = await getLeadDesk(opts.force);
+      base.leads = ld.funnel;
+      live.leadDesk = { syncedAt: ld.generatedAt, items: ld.funnel.length };
+    } catch (e) {
+      live.leadDesk = { error: e instanceof Error ? e.message : "Lead Desk could not be reached" };
+    }
+  }
 
   const syncTimes = [yt.data?.syncedAt, meta.data?.syncedAt].filter((x): x is string => !!x).sort();
   if (syncTimes.length) base.updatedAt = syncTimes[syncTimes.length - 1];
