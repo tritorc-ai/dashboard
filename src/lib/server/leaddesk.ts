@@ -75,10 +75,10 @@ export function sourceOf(raw: string): string {
   if (/social/.test(s)) return "Social Media";
   if (/google ads/.test(s)) return "Google Ads";
   if (/exhibition|webinar|event/.test(s)) return "Event";
-  if (/email marketing|inbound email|outbound email|e-?mail/.test(s)) return "Email";
+  if (/email|e-mail|mailer/.test(s)) return "Email";
   if (/india ?mart|marketplace/.test(s)) return "Marketplace";
-  if (/form|chat|website|web /.test(s)) return "Website";
   if (/call|whatsapp/.test(s)) return "Call / WhatsApp";
+  if (/form|chat|website|web |quote|lp lead|landing|contact us|product page/.test(s)) return "Website";
   if (/refer/.test(s)) return "Referral";
   return raw || "Not set";
 }
@@ -88,7 +88,12 @@ export function industryOf(raw: string): string {
   if (/oil|gas|o ?& ?g|petro|refiner|offshore|pipeline|marine/i.test(raw)) return "Oil and Gas";
   return "Other";
 }
-export function productLineOfText(text: string): string {
+export function productLineOfText(text: string, main = ""): string {
+  if (/bolting|power ?pack/i.test(main)) return "Controlled Bolting";
+  if (/lifting/i.test(main)) return "Lifting Tools";
+  if (/tube/i.test(main)) return "Tube Tools";
+  if (/process|pipeline/i.test(main)) return "Pipeline and Process Services";
+  if (/machin|flange|speciali[sz]ed/i.test(main)) return "Specialised Engg. Services";
   if (/hot ?tap|line ?stop|pipeline|freez|flange|clamp|valve|process/i.test(text)) return "Pipeline and Process Services";
   if (/tube|expander|exchanger|boiler/i.test(text)) return "Tube Tools";
   if (/lift|hoist|jack|crane|shackle|sling|trolley/i.test(text)) return "Lifting Tools";
@@ -109,7 +114,7 @@ function toFunnel(r: Record<string, unknown>, i: number): Lead | null {
     date,
     company: str(r["Company Name"]),
     industry: industryOf(str(r["Industry Type"])),
-    productLine: productLineOfText(`${str(r["Product Category"])} ${str(r["Product Name"])} ${str(r["Main Category"])}`),
+    productLine: productLineOfText(`${str(r["Product Category"])} ${str(r["Product Name"])}`, str(r["Main Category"])),
     source: sourceOf(str(r["Source"])),
     country: str(r["Country"]),
   };
@@ -147,11 +152,20 @@ function toLead(r: Record<string, unknown>): LdLead {
 }
 
 async function build(): Promise<LeadDesk> {
-  const [sum, full] = await Promise.all([call(""), call("/full?collection=leads&limit=5000")]);
+  const [sum, first] = await Promise.all([call(""), call("/full?collection=leads&limit=5000&page=1")]);
+  type Page = { total?: number; rows?: Record<string, unknown>[] };
+  const pageOf = (x: unknown) => (x as { collections?: { leads?: Page } }).collections?.leads;
+  const all: Record<string, unknown>[] = [...(pageOf(first)?.rows ?? [])];
+  const grand = pageOf(first)?.total ?? all.length;
+  for (let pg = 2; all.length < grand && pg <= 12; pg++) {
+    const more = pageOf(await call(`/full?collection=leads&limit=5000&page=${pg}`))?.rows ?? [];
+    if (!more.length) break;
+    all.push(...more);
+  }
   const k = (sum as { k?: unknown[][] }).k ?? [];
   const kpis: LdKpi[] = k.map((x) => ({ label: str(x[0]), value: str(x[1]), sub: str(x[2]), good: x[3] === 1 }));
-  const coll = (full as { collections?: { leads?: { total?: number; rows?: Record<string, unknown>[] } } }).collections?.leads;
-  const rows = coll?.rows ?? [];
+  const coll = { total: grand };
+  const rows = all;
   const leads = rows.map(toLead).filter((l) => l.date);
   const funnel = rows.map(toFunnel).filter((l): l is Lead => !!l);
   return { configured: true, generatedAt: new Date().toISOString(), kpis, leads, funnel, total: coll?.total ?? leads.length };
