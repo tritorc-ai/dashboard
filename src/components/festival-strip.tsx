@@ -18,7 +18,7 @@ export interface Fest {
 export function savedCountries(): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(FEST_KEY) ?? "null");
-    if (Array.isArray(v) && v.length) return v.filter((c) => c in COUNTRIES);
+    if (Array.isArray(v)) return v.filter((c) => c in COUNTRIES); // an empty list is a choice too
   } catch {
     /* default */
   }

@@ -274,14 +274,24 @@ export function MultiSelect({ value, options, onChange, label, disabled, compact
       if (btn.current?.contains(t) || (t as HTMLElement).closest?.("[data-multiselect]")) return;
       setOpen(false);
     };
-    const away = () => setOpen(false);
+    // the list follows its button when the page scrolls or resizes (it only closes if the button leaves the screen);
+    // scrolling inside the list itself changes nothing
+    const follow = (e: Event) => {
+      if ((e.target as HTMLElement | null)?.closest?.("[data-multiselect]")) return;
+      const r = btn.current?.getBoundingClientRect();
+      if (!r || r.bottom < 0 || r.top > window.innerHeight) {
+        setOpen(false);
+        return;
+      }
+      setPos({ left: Math.min(r.left, window.innerWidth - 230), top: Math.min(r.bottom + 2, window.innerHeight - 260) });
+    };
     document.addEventListener("mousedown", close);
-    window.addEventListener("scroll", away, true);
-    window.addEventListener("resize", away);
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
     return () => {
       document.removeEventListener("mousedown", close);
-      window.removeEventListener("scroll", away, true);
-      window.removeEventListener("resize", away);
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
     };
   }, [open]);
 
@@ -314,7 +324,7 @@ export function MultiSelect({ value, options, onChange, label, disabled, compact
       </button>
       {open &&
         createPortal(
-          <div data-multiselect style={{ left: pos.left, top: pos.top }} className="fixed z-50 max-h-64 w-56 overflow-y-auto rounded-xl border-2 border-ink bg-surface p-1.5 shadow-[var(--shadow)]">
+          <div data-multiselect style={{ left: pos.left, top: pos.top }} className="fixed z-50 max-h-64 w-56 overflow-y-auto overscroll-contain rounded-xl border-2 border-ink bg-surface p-1.5 shadow-[var(--shadow)]">
             {all.map((o) => (
               <label key={o} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] hover:bg-surface-2">
                 <input type="checkbox" checked={value.includes(o)} onChange={() => flip(o)} />
