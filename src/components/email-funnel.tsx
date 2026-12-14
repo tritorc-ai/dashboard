@@ -85,7 +85,7 @@ export function EmailFunnel({ from, to }: { from: string; to: string }) {
   const stageSteps: FunnelStep[] = view.byStage.map((s) => ({
     label: s.stage,
     value: s.stats.campaigns,
-    text: `${fmtNum(s.stats.campaigns)} campaigns · ${fmtNum(s.stats.sent)} emails`,
+    text: `${fmtNum(s.stats.campaigns)} campaigns\n${fmtNum(s.stats.sent)} emails`,
     color: COLOR[s.stage],
     aside: <StageAside stage={s.stage} s={s.stats} />,
   }));

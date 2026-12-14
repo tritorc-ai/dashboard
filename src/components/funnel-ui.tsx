@@ -61,7 +61,7 @@ export function FunnelChart({
               </svg>
               <div className="absolute inset-0 grid place-content-center text-center text-white">
                 <div className="text-[11px] font-semibold uppercase tracking-wide opacity-90">{s.label}</div>
-                <div className="tabular text-lg font-bold leading-tight">{s.text ?? Math.round(s.value).toLocaleString("en-IN")}</div>
+                <div className="tabular whitespace-pre-line text-lg font-bold leading-tight">{s.text ?? Math.round(s.value).toLocaleString("en-IN")}</div>
               </div>
             </div>
             <div className="flex min-w-0 items-center py-1 text-sm"><div className="min-w-0 flex-1">
