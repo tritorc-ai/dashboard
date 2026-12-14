@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { Download, Printer } from "lucide-react";
 import { Button, Card, CardHeader, Delta, Empty, PageHeader, PlatformTag, Select } from "@/components/ui";
 import { PageLoading } from "@/components/loading";
+import { EmailReport } from "@/components/email-report";
+import { reportEmailHtml } from "@/lib/report-email";
 import { useDashboard } from "@/lib/use-dashboard";
 import { buildHighlights, buildKpis, fmtKpi, prevCovered, type Derived } from "@/lib/analytics";
 import { downloadCsv, toCsv } from "@/lib/csv";
@@ -84,6 +86,24 @@ export default function ReportsPage() {
             <Button onClick={exportCsv}>
               <Download className="size-4" /> CSV
             </Button>
+            {report.inPeriod.length > 0 && (
+              <EmailReport
+                subject={`TRITORC social media report · ${report.label}`}
+                html={() =>
+                  reportEmailHtml({
+                    label: report.label,
+                    kpis: report.kpis.map((k) => ({
+                      label: k.label,
+                      value: fmtKpi(k, k.value),
+                      change: k.prev && k.value != null ? ((k.value - k.prev) / Math.abs(k.prev)) * 100 : null,
+                    })),
+                    platforms: report.byPlatform.map((r) => ({ name: r.p, posts: String(r.posts), eng: fmtNum(r.eng), er: fmtPct(r.er), leads: fmtNum(r.leads) })),
+                    top: report.top.map((p) => ({ caption: p.caption, meta: `${p.platform} · ${fmtDate(p.publishedAt, { year: undefined })}`, er: fmtPct(engagementRate(p)) })),
+                    notes: report.highlights.map((h) => ({ title: h.title, detail: h.detail })),
+                  })
+                }
+              />
+            )}
             <Button variant="primary" onClick={() => window.print()}>
               <Printer className="size-4" /> Print / save PDF
             </Button>

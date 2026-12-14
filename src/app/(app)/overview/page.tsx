@@ -4,8 +4,10 @@ import { useMemo } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, CardHeader, Delta, Empty, PageHeader, PlatformTag } from "@/components/ui";
-import { Donut, RangeTrendChart, Sparkline } from "@/components/charts";
+import { Donut, RangeFollowerPanels, RangeTrendChart, Sparkline } from "@/components/charts";
+import { DateRangePicker } from "@/components/date-range";
 import { PageLoading } from "@/components/loading";
+import { AlertsCard } from "@/components/alerts-card";
 import { EngagementGuide } from "@/components/engagement-guide";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -18,6 +20,8 @@ import {
   fmtDate,
   fmtNum,
   fmtPct,
+  followerSpan,
+  followersKnownOn,
   postsInBucket,
   sum,
   startOfDay,
@@ -46,6 +50,23 @@ export default function OverviewPage() {
     const dailyEng = PLATFORMS.filter((p) => dailyBy[p]?.some((x) => x.engagements != null));
     const dailyReach = PLATFORMS.filter((p) => dailyBy[p]?.some((x) => x.reach != null));
     const firstDaily = (ds.daily ?? []).map((x) => x.date).sort()[0];
+    // the first day each platform has daily engagement figures (its running total starts there)
+    const dailyFrom = (p: Platform) => (dailyBy[p] ?? []).filter((x) => x.engagements != null).map((x) => x.date).sort()[0];
+    // followers: one panel per platform, each on its own scale
+    const fi = d.followerIndex;
+    const followerIds = Object.fromEntries(PLATFORMS.map((p) => [p, d.accountIds.filter((id) => platformOf.get(id) === p)])) as Record<Platform, string[]>;
+    const followers = {
+      fi,
+      ids: followerIds,
+      min: fi.firstDate < fi.lastDate ? new Date(`${fi.firstDate}T00:00:00Z`) : d.range.from,
+      panels: PLATFORMS.filter((p) => followerIds[p].length).map((p) => ({
+        key: p,
+        label: p,
+        color: PLATFORM_COLOR[p],
+        span: followerSpan(fi, followerIds[p]),
+        fill: p === "LinkedIn" ? "Import a newer LinkedIn export in Settings to add the later days." : undefined,
+      })),
+    };
     const chart = {
       from: d.range.from,
       to: d.range.to,
@@ -55,6 +76,7 @@ export default function OverviewPage() {
       matching: d.matching,
       dailyBy,
       dailyEng,
+      dailyNote: dailyEng.map((p) => `${p} (from ${fmtDate(`${dailyFrom(p)}T00:00:00Z`)})`).join(" and "),
     };
     const reach = {
       platforms: dailyReach,
@@ -87,6 +109,7 @@ export default function OverviewPage() {
       kpis,
       platforms,
       chart,
+      followers,
       reach,
       split,
       top,
@@ -107,6 +130,10 @@ export default function OverviewPage() {
           filters.days && d.prevAvailable ? ", compared with the previous " + d.range.days + " days" : filters.days ? " (no earlier period in the reports to compare with)" : ""
         }.`}
       />
+
+      <DateRangePicker />
+
+      <AlertsCard />
 
       <div className="mb-4">
         <EngagementGuide />
@@ -129,14 +156,29 @@ export default function OverviewPage() {
       <div className="mt-4 grid grid-cols-1 gap-4">
         <Card>
           <CardHeader
+            title="Followers over time"
+            hint="Total followers at the end of each day, each platform on its own scale. Instagram's earlier days are counted back from Meta's daily follows and unfollows, so they are close rather than exact."
+          />
+          <RangeFollowerPanels
+            initialFrom={view.chart.from}
+            initialTo={view.chart.to}
+            min={view.followers.min}
+            max={view.chart.max}
+            panels={view.followers.panels}
+            valueOn={(key, date) => followersKnownOn(view.followers.fi, view.followers.ids[key as Platform] ?? [], date)}
+          />
+        </Card>
+        <Card>
+          <CardHeader
             title="Engagements over time"
-            hint={
+            hint={`Running total from the start of the range. ${
               view.chart.dailyEng.length
-                ? `${view.chart.dailyEng.join(" and ")}: everything people did on the account each day, up to today (older posts and ads included). Other platforms: by the day each post was published.`
-                : "Likes, comments, shares and saves, by platform"
-            }
+                ? `${view.chart.dailyNote}: everything people did on the account each day, older posts and ads included. Other platforms: engagements on the posts published so far.`
+                : "Likes, comments, shares and saves on the posts published so far, by platform."
+            }`}
           />
           <RangeTrendChart
+            running
             initialFrom={view.chart.from}
             initialTo={view.chart.to}
             min={view.chart.min}
@@ -159,10 +201,11 @@ export default function OverviewPage() {
         {view.reach.platforms.length > 0 && (
           <Card>
             <CardHeader
-              title="Reach per day"
-              hint="People who saw the account's content each day, up to today (Instagram: reach, Facebook: unique viewers). Weeks and months add up the days, so one person can count more than once."
+              title="Reach over time"
+              hint="Running total of each day's reach from the start of the range (Instagram: reach, Facebook: unique viewers). The days are added up, so one person can count more than once."
             />
             <RangeTrendChart
+              running
               initialFrom={view.chart.from}
               initialTo={view.chart.to}
               min={view.reach.min}

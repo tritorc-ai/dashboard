@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UserChip } from "@/components/user-chip";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   BarChart3,
   CalendarDays,
@@ -19,6 +19,7 @@ import {
   Megaphone,
   Menu,
   Moon,
+  RefreshCw,
   RotateCcw,
   Settings,
   Sun,
@@ -28,8 +29,10 @@ import {
 import { cn } from "@/lib/cn";
 import { Button, Select } from "@/components/ui";
 import { PostDrawerProvider } from "@/components/post-drawer";
+import { useData } from "@/components/data-provider";
+import { sourceStatuses } from "@/lib/freshness";
 import { useDashboard } from "@/lib/use-dashboard";
-import { DEFAULT_FILTERS, RANGE_OPTIONS } from "@/lib/filters";
+import { DEFAULT_FILTERS, filtersToParams } from "@/lib/filters";
 import { PLATFORMS } from "@/lib/types";
 
 const NAV = [
@@ -80,13 +83,7 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
   // carry the current filters between pages so a shared view stays consistent
   const { filters } = useDashboard();
-  const qs = new URLSearchParams();
-  if (filters.days !== DEFAULT_FILTERS.days) qs.set("days", String(filters.days));
-  if (filters.platform !== "all") qs.set("platform", filters.platform);
-  if (filters.account !== "all") qs.set("account", filters.account);
-  if (filters.campaign !== "all") qs.set("campaign", filters.campaign);
-  if (filters.paid !== DEFAULT_FILTERS.paid) qs.set("paid", filters.paid);
-  const q = qs.toString();
+  const q = filtersToParams(filters).toString();
 
   return (
     <nav aria-label="Main" className="flex flex-col">
@@ -126,20 +123,60 @@ function Brand() {
   );
 }
 
+/** Where the numbers come from, when they were last refreshed (amber when that was over 6 hours ago) and a button to refresh now. */
+function DataStatus() {
+  const { ds, reload, syncing } = useData();
+  const [opened] = useState(() => Date.now());
+  const sources = useMemo(() => (ds ? sourceStatuses(ds, opened) : []), [ds, opened]);
+  if (!ds) return null;
+  const at = new Date(ds.updatedAt);
+  const old = opened - at.getTime() > 6 * 3600_000;
+  const when = at.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const source = ds.source === "sample" ? "Sample data" : ds.source === "live" ? "Live data · APIs" : "Real data · exports";
+  return (
+    <div className="space-y-1.5">
+      <span className={cn("inline-block rounded-md px-2 py-1 font-medium", ds.source === "sample" ? "bg-warn/15 text-warn" : "bg-good/15 text-good")}>{source}</span>
+      <div className={cn("flex items-center gap-1.5", old && "font-medium text-warn")}>
+        <span>Updated {when}</span>
+        <button
+          type="button"
+          onClick={() => void reload(true)}
+          disabled={syncing}
+          aria-label="Refresh the live data now"
+          title="Refresh the live data now"
+          className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-brand disabled:opacity-60"
+        >
+          <RefreshCw className={cn("size-3.5", syncing && "animate-spin")} />
+        </button>
+      </div>
+      {sources.length > 0 && (
+        <details className="group">
+          <summary className="cursor-pointer select-none text-muted hover:text-ink">
+            Sources
+            {sources.some((s) => s.level !== "ok") && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-warn align-middle" aria-label="Some sources need attention" />}
+          </summary>
+          <ul className="mt-1 space-y-0.5">
+            {sources.map((s) => (
+              <li key={s.key} className="flex justify-between gap-2" title={s.detail}>
+                <span>{s.label}</span>
+                <span className={cn("tabular", s.level === "bad" ? "font-medium text-bad" : s.level === "warn" ? "font-medium text-warn" : "text-muted")}>{s.text}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function FilterBar() {
   const { ds, filters, setFilters, resetFilters } = useDashboard();
   const accounts = ds?.accounts.filter((a) => filters.platform === "all" || a.platform === filters.platform) ?? [];
   const dirty = JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS);
 
   return (
-    <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Dashboard filters">
-      <Select aria-label="Date range" value={filters.days} onChange={(e) => setFilters({ days: Number(e.target.value) })}>
-        {RANGE_OPTIONS.map((r) => (
-          <option key={r.value} value={r.value}>
-            {r.label}
-          </option>
-        ))}
-      </Select>
+    // one scrolling row on a phone (five stacked filters would cover half the screen), wrapping from tablet width up
+    <div className="no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto px-1 py-1 sm:flex-wrap sm:overflow-visible" role="search" aria-label="Dashboard filters">
       <Select aria-label="Platform" value={filters.platform} onChange={(e) => setFilters({ platform: e.target.value as typeof filters.platform })}>
         <option value="all">All platforms</option>
         {PLATFORMS.map((p) => (
@@ -180,12 +217,17 @@ function FilterBar() {
 export function Shell({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const { dark, toggle } = useTheme();
-  const { ds } = useDashboard();
   const path = usePathname();
   const hideFilters = path === "/settings";
 
   return (
     <PostDrawerProvider>
+      <a
+        href="#main"
+        className="no-print fixed left-3 top-3 z-50 -translate-y-20 rounded-full bg-brand px-4 py-2 text-sm font-semibold text-white focus:translate-y-0"
+      >
+        Skip to content
+      </a>
       <div className="min-h-screen lg:grid lg:grid-cols-[15rem_1fr]">
         {/* desktop sidebar */}
         <aside className="no-print sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-line bg-surface lg:flex">
@@ -195,15 +237,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <UserChip />
           </div>
           <div className="mt-auto p-4 text-xs text-muted">
-            {ds?.source === "sample" && (
-              <span className="rounded-md bg-warn/15 px-2 py-1 font-medium text-warn">Sample data</span>
-            )}
-            {ds?.source === "live" && (
-              <span className="rounded-md bg-good/15 px-2 py-1 font-medium text-good">Live data · APIs</span>
-            )}
-            {ds?.source === "exports" && (
-              <span className="rounded-md bg-good/15 px-2 py-1 font-medium text-good">Real data · exports</span>
-            )}
+            <DataStatus />
           </div>
         </aside>
 
@@ -219,6 +253,9 @@ export function Shell({ children }: { children: ReactNode }) {
               <Nav onNavigate={() => setMenu(false)} />
               <div className="mx-3 mb-4 mt-4">
                 <UserChip />
+              </div>
+              <div className="px-5 pb-4 text-xs text-muted">
+                <DataStatus />
               </div>
             </div>
           </div>
@@ -236,7 +273,9 @@ export function Shell({ children }: { children: ReactNode }) {
               </Button>
             </div>
           </header>
-          <main className="print-page mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6">{children}</main>
+          <main id="main" tabIndex={-1} className="print-page mx-auto w-full max-w-[1400px] px-4 py-6 outline-none sm:px-6">
+            {children}
+          </main>
         </div>
       </div>
     </PostDrawerProvider>

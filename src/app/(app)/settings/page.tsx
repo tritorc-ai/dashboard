@@ -1,7 +1,7 @@
 "use client";
 
 import { useCal } from "@/components/cal-ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CircleDot, FileUp, RefreshCw, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Empty, PageHeader, PlatformTag } from "@/components/ui";
 import { PageLoading } from "@/components/loading";
@@ -26,32 +26,69 @@ const CONNECTIONS = [
 export default function SettingsPage() {
   const { ds, setTarget, hasLocalChanges, resetLocalChanges, reload, syncing, hiddenPosts, restorePost } = useData();
   const hiddenOther = useCal("hidden");
-  const [account, setAccount] = useState("tritorc-main");
+  const [account, setAccount] = useState("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<{ saved: { name: string; kind: string }[]; skipped: { name: string; reason: string }[] } | null>(null);
+  const [result, setResult] = useState<{
+    saved: { name: string; kind: string; account: string; to?: string | null }[];
+    skipped: { name: string; reason: string }[];
+    followers?: { account: string; followers: number; asOf: string; estimated: boolean }[];
+  } | null>(null);
+  const [totals, setTotals] = useState<Record<string, { followers: number; asOf: string } | null>>({});
+  const [draft, setDraft] = useState<Record<string, string>>({});
+
+  // the follower totals each LinkedIn page's history is anchored on
+  useEffect(() => {
+    let live = true;
+    fetch("/api/import/linkedin")
+      .then((r) => r.json())
+      .then((j) => live && setTotals(j.totals ?? {}))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [result]);
 
   if (!ds) return <PageLoading />;
 
-  const upload = async (files: FileList | null) => {
+  const pageName = (slug: string) => LI_PAGES.find(([v]) => v === slug)?.[1] ?? slug;
+
+  const send = async (body: FormData) => {
     setError("");
     setResult(null);
-    if (!files?.length) return;
     setBusy(true);
     try {
-      const body = new FormData();
-      body.set("account", account);
-      Array.from(files).forEach((f) => body.append("files", f));
       const res = await fetch("/api/import/linkedin", { method: "POST", body });
       const json = await res.json();
       if (!res.ok) return setError(json.error ?? "Upload failed");
       setResult(json);
-      if (json.saved.length) await reload(true);
+      if (json.saved.length || json.followers?.length) await reload(true);
     } catch {
       setError("Upload failed. Is the dashboard running?");
     } finally {
       setBusy(false);
     }
+  };
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const body = new FormData();
+    body.set("account", account);
+    Array.from(files).forEach((f) => body.append("files", f));
+    await send(body);
+  };
+
+  const saveTotals = async () => {
+    const exact: Record<string, number> = {};
+    for (const [slug, v] of Object.entries(draft)) {
+      const n = Number(v.replace(/[,\s]/g, ""));
+      if (v.trim() && Number.isFinite(n) && n >= 0) exact[slug] = n;
+    }
+    if (!Object.keys(exact).length) return;
+    const body = new FormData();
+    body.set("totals", JSON.stringify(exact));
+    await send(body);
+    setDraft({});
   };
 
   return (
@@ -177,26 +214,61 @@ export default function SettingsPage() {
           <CardHeader title="Import LinkedIn export" hint="Excel files straight from LinkedIn, no converting" />
           <div className="space-y-3 text-sm">
             <select value={account} onChange={(e) => setAccount(e.target.value)} className="h-9 w-full rounded-lg border border-line bg-surface px-2.5" aria-label="LinkedIn page">
+              <option value="auto">Detect the page from each file name (recommended)</option>
               {LI_PAGES.map(([v, n]) => (
-                <option key={v} value={v}>{n}</option>
+                <option key={v} value={v}>All files are for {n}</option>
               ))}
             </select>
             <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-6 text-center hover:bg-surface-2">
               <FileUp className="size-5 text-muted" />
               <span className="font-medium">{busy ? "Uploading…" : "Choose the .xls files (content, followers, visitors)"}</span>
-              <span className="text-xs text-muted">Pick all three at once. Each replaces that page’s earlier file of the same kind.</span>
+              <span className="text-xs text-muted">Pick every page’s files at once, in one go. Each replaces that page’s earlier file of the same kind (the old one is kept in an archive folder).</span>
               <input type="file" multiple accept=".xls,.xlsx" disabled={busy} className="sr-only" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
             </label>
             {error && <p role="alert" className="text-bad">{error}</p>}
             {result && (
               <ul className="space-y-1">
                 {result.saved.map((x) => (
-                  <li key={x.name} className="text-good">Imported {x.name} as {x.kind}</li>
+                  <li key={x.name} className="text-good">Imported {x.name} as {pageName(x.account)} · {x.kind}{x.to ? `, to ${x.to}` : ""}</li>
+                ))}
+                {result.followers?.map((x) => (
+                  <li key={`f-${x.account}`} className="text-muted">
+                    {pageName(x.account)}: {fmtNum(x.followers)} followers as of {x.asOf}
+                    {x.estimated ? ". Estimated from the new daily gains, because unfollows are not in the export. Type the exact count below." : "."}
+                  </li>
                 ))}
                 {result.skipped.map((x) => (
                   <li key={x.name} className="text-bad">Skipped {x.name}: {x.reason}</li>
                 ))}
               </ul>
+            )}
+            {Object.values(totals).some(Boolean) && (
+              <details className="rounded-lg border border-line px-3 py-2">
+                <summary className="cursor-pointer font-medium">Follower totals</summary>
+                <p className="mt-2 text-xs text-muted">
+                  The exports hold daily gains but not the page’s total, so each page’s history is counted back from the total set here. Copy the “Total followers” from the page’s LinkedIn analytics.
+                </p>
+                <ul className="mt-2 space-y-2">
+                  {LI_PAGES.filter(([v]) => totals[v]).map(([v, n]) => (
+                    <li key={v} className="flex items-center justify-between gap-3">
+                      <label htmlFor={`tot-${v}`} className="min-w-0 truncate">
+                        {n} <span className="text-xs text-muted">as of {totals[v]?.asOf}</span>
+                      </label>
+                      <input
+                        id={`tot-${v}`}
+                        inputMode="numeric"
+                        value={draft[v] ?? ""}
+                        placeholder={fmtNum(totals[v]?.followers ?? 0)}
+                        onChange={(e) => setDraft((x) => ({ ...x, [v]: e.target.value }))}
+                        className="h-9 w-28 shrink-0 rounded-lg border border-line bg-surface px-2.5 text-right tabular"
+                      />
+                    </li>
+                  ))}
+                </ul>
+                <Button size="sm" className="mt-3" disabled={busy || !Object.values(draft).some((x) => x.trim())} onClick={() => void saveTotals()}>
+                  Save totals
+                </Button>
+              </details>
             )}
             <p className="text-xs text-muted">Facebook, Instagram, YouTube and Google Analytics already sync by themselves.</p>
           </div>
