@@ -52,6 +52,8 @@ export default function SettingsPage() {
   if (!ds) return <PageLoading />;
 
   const pageName = (slug: string) => LI_PAGES.find(([v]) => v === slug)?.[1] ?? slug;
+  // pages that should have data but don't (Perú, Precomtec and Ozat aren't run from the connected LinkedIn account, so they are not listed)
+  const waiting = ["Tritorc Africa Pipeline Solutions", "Tritorc in Action", "Tritorc INC"].filter((n) => !ds.accounts.some((a) => a.name === n));
 
   const send = async (body: FormData) => {
     setError("");
@@ -125,17 +127,17 @@ export default function SettingsPage() {
 
         {ds.source === "exports" && (
           <Card>
-            <CardHeader title="Waiting for access" hint="Add their export files to the data folder when available" />
-            <ul className="space-y-1.5 text-sm">
-              {["Tritorc Perú", "Tritorc Africa Pipeline Solutions", "Tritorc in Action", "Tritorc INC", "Precomtec", "Ozat"]
-                .filter((n) => !ds.accounts.some((a) => a.name === n))
-                .map((n) => (
+            <CardHeader title={waiting.length ? "Waiting for access" : "Not tracked"} hint={waiting.length ? "Add their export files to the data folder when available" : undefined} />
+            {waiting.length > 0 && (
+              <ul className="space-y-1.5 text-sm">
+                {waiting.map((n) => (
                   <li key={n} className="flex items-center justify-between rounded-lg bg-surface-2 px-3 py-2">
                     <span>{n}</span>
                     <Badge>LinkedIn · no data yet</Badge>
                   </li>
                 ))}
-            </ul>
+              </ul>
+            )}
             <p className="mt-2 text-xs text-muted">Facebook is limited to one page (Tritorc Group); Tritorc Equipments Pvt Ltd is not tracked.</p>
           </Card>
         )}
