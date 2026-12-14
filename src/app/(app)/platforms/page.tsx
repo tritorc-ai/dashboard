@@ -61,7 +61,8 @@ export default function PlatformsPage() {
           leads: sumOrNull(ps, (p) => p.leads),
         };
       })
-      .sort((a, b) => (b.er ?? -1) - (a.er ?? -1));
+      // accounts without a rate keep a fixed order (most followers first), so the table reads the same wherever the data came from
+      .sort((a, b) => (b.er ?? -1) - (a.er ?? -1) || b.followers - a.followers || a.account.name.localeCompare(b.account.name));
 
     const platforms = PLATFORMS.filter((p) => rows.some((r) => r.account.platform === p));
     const buckets = timeBuckets(range.from, range.to);
