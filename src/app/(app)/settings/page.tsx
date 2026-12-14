@@ -80,6 +80,30 @@ export default function SettingsPage() {
     await send(body);
   };
 
+  // YouTube Studio and Meta export files (the project's data folder is not on the live server, so they are uploaded here)
+  const [xBusy, setXBusy] = useState(false);
+  const [xError, setXError] = useState("");
+  const [xResult, setXResult] = useState<{ saved: { name: string; as: string }[]; skipped: { name: string; reason: string }[] } | null>(null);
+  const uploadExports = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setXError("");
+    setXResult(null);
+    setXBusy(true);
+    try {
+      const body = new FormData();
+      Array.from(files).forEach((f) => body.append("files", f));
+      const res = await fetch("/api/import/exports", { method: "POST", body });
+      const json = await res.json();
+      if (!res.ok) return setXError(json.error ?? "Upload failed");
+      setXResult(json);
+      if (json.saved.length) await reload(true);
+    } catch {
+      setXError("Upload failed. Is the dashboard running?");
+    } finally {
+      setXBusy(false);
+    }
+  };
+
   const saveTotals = async () => {
     const exact: Record<string, number> = {};
     for (const [slug, v] of Object.entries(draft)) {
@@ -210,6 +234,31 @@ export default function SettingsPage() {
               </li>
             ))}
           </ul>
+        </Card>
+
+        <Card>
+          <CardHeader title="Import YouTube and Meta exports" hint="CSV files from YouTube Studio and Facebook / Instagram" />
+          <div className="space-y-3 text-sm">
+            <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-6 text-center hover:bg-surface-2">
+              <FileUp className="size-5 text-muted" />
+              <span className="font-medium">{xBusy ? "Uploading…" : "Choose the .csv files"}</span>
+              <span className="text-xs text-muted">
+                YouTube Studio: Table data.csv (needed) with Chart data.csv and Totals.csv from the same Content export. Meta: the Instagram and Facebook posts and audience-demographics files. Earlier files of the same kind go to an archive folder.
+              </span>
+              <input type="file" multiple accept=".csv" disabled={xBusy} className="sr-only" onChange={(e) => { void uploadExports(e.target.files); e.target.value = ""; }} />
+            </label>
+            {xError && <p role="alert" className="text-bad">{xError}</p>}
+            {xResult && (
+              <ul className="space-y-1">
+                {xResult.saved.map((x) => (
+                  <li key={x.name} className="text-good">Imported {x.name} · {x.as}</li>
+                ))}
+                {xResult.skipped.map((x) => (
+                  <li key={x.name} className="text-bad">Skipped {x.name}: {x.reason}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         </Card>
 
         <Card>
