@@ -49,7 +49,32 @@ export default function SettingsPage() {
     };
   }, [result]);
 
+  // YouTube Studio and Meta export files (the project's data folder is not on the live server, so they are uploaded here)
+  const [xBusy, setXBusy] = useState(false);
+  const [xError, setXError] = useState("");
+  const [xResult, setXResult] = useState<{ saved: { name: string; as: string }[]; skipped: { name: string; reason: string }[] } | null>(null);
+
   if (!ds) return <PageLoading />;
+
+  const uploadExports = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setXError("");
+    setXResult(null);
+    setXBusy(true);
+    try {
+      const body = new FormData();
+      Array.from(files).forEach((f) => body.append("files", f));
+      const res = await fetch("/api/import/exports", { method: "POST", body });
+      const json = await res.json();
+      if (!res.ok) return setXError(json.error ?? "Upload failed");
+      setXResult(json);
+      if (json.saved.length) await reload(true);
+    } catch {
+      setXError("Upload failed. Is the dashboard running?");
+    } finally {
+      setXBusy(false);
+    }
+  };
 
   const pageName = (slug: string) => LI_PAGES.find(([v]) => v === slug)?.[1] ?? slug;
   // pages that should have data but don't (Perú, Precomtec and Ozat aren't run from the connected LinkedIn account, so they are not listed)
@@ -78,30 +103,6 @@ export default function SettingsPage() {
     body.set("account", account);
     Array.from(files).forEach((f) => body.append("files", f));
     await send(body);
-  };
-
-  // YouTube Studio and Meta export files (the project's data folder is not on the live server, so they are uploaded here)
-  const [xBusy, setXBusy] = useState(false);
-  const [xError, setXError] = useState("");
-  const [xResult, setXResult] = useState<{ saved: { name: string; as: string }[]; skipped: { name: string; reason: string }[] } | null>(null);
-  const uploadExports = async (files: FileList | null) => {
-    if (!files?.length) return;
-    setXError("");
-    setXResult(null);
-    setXBusy(true);
-    try {
-      const body = new FormData();
-      Array.from(files).forEach((f) => body.append("files", f));
-      const res = await fetch("/api/import/exports", { method: "POST", body });
-      const json = await res.json();
-      if (!res.ok) return setXError(json.error ?? "Upload failed");
-      setXResult(json);
-      if (json.saved.length) await reload(true);
-    } catch {
-      setXError("Upload failed. Is the dashboard running?");
-    } finally {
-      setXBusy(false);
-    }
   };
 
   const saveTotals = async () => {
