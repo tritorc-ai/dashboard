@@ -4,7 +4,6 @@ import {
   Area,
   AreaChart,
   Bar,
-  BarChart,
   CartesianGrid,
   Cell,
   ComposedChart,
@@ -20,7 +19,7 @@ import {
 } from "recharts";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
-import { addDays, autoGran, bucketsBy, fmtCompact, ymd, type Bucket, type Gran } from "@/lib/metrics";
+import { addDays, autoGran, bucketsBy, fmtCompact, fmtDate, fmtNum, fmtPct, runningBuckets, ymd, type Bucket, type Gran } from "@/lib/metrics";
 import { Empty, Segmented } from "@/components/ui";
 
 export interface Series {
@@ -194,35 +193,6 @@ export function Donut({
   );
 }
 
-export function ColumnChart({
-  data,
-  dataKey,
-  color = "var(--brand)",
-  format = fmtCompact,
-  height = 220,
-}: {
-  data: Record<string, string | number | null>[];
-  dataKey: string;
-  color?: string;
-  format?: (n: number) => string;
-  height?: number;
-}) {
-  if (!data.length) return <Empty>No data for this selection</Empty>;
-  return (
-    <div style={{ height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
-          <CartesianGrid vertical={false} stroke="var(--line)" />
-          <XAxis dataKey="label" {...axisProps} minTickGap={16} />
-          <YAxis {...axisProps} width={44} tickFormatter={(v) => format(v)} />
-          <Tooltip content={<TooltipBox format={format} />} cursor={{ fill: "var(--surface-2)" }} />
-          <Bar dataKey={dataKey} name={dataKey} fill={color} radius={[6, 6, 0, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 export function PostsVsRateChart({
   data,
   height = 240,
@@ -349,8 +319,11 @@ export interface RangeProps {
   height?: number;
 }
 
-/** State shared by the range controls: preset, From / To and bucket size. */
-function useRange({ initialFrom, initialTo, min, max }: RangeProps) {
+/**
+ * State shared by the range controls: preset, From / To and bucket size. A running chart has no bucket size: its points
+ * each span from the first day of the range (see runningBuckets).
+ */
+function useRange({ initialFrom, initialTo, min, max }: RangeProps, running = false) {
   const [from, setFrom] = useState(ymd(initialFrom));
   const [to, setTo] = useState(ymd(initialTo));
   const [gran, setGran] = useState<Gran>(autoGran(initialFrom, initialTo));
@@ -368,8 +341,8 @@ function useRange({ initialFrom, initialTo, min, max }: RangeProps) {
   const f = new Date(from + "T00:00:00Z");
   const t = new Date(to + "T00:00:00Z");
   const valid = !Number.isNaN(f.getTime()) && !Number.isNaN(t.getTime()) && f <= t;
-  const buckets = valid ? bucketsBy(f, t, gran) : [];
-  return { from, to, gran, setFrom, setTo, setGran, active, pick, maxS, minS: ymd(min), buckets, range: { from: f, to: t } };
+  const buckets = valid ? (running ? runningBuckets(f, t) : bucketsBy(f, t, gran)) : [];
+  return { from, to, gran, setFrom, setTo, setGran, active, pick, maxS, minS: ymd(min), buckets, running, range: { from: f, to: t } };
 }
 
 function RangeToolbar({ r }: { r: ReturnType<typeof useRange> }) {
@@ -384,46 +357,179 @@ function RangeToolbar({ r }: { r: ReturnType<typeof useRange> }) {
         To
         <input type="date" className={dateInput} value={r.to} min={r.from} max={r.maxS} onChange={(e) => e.target.value && r.setTo(e.target.value)} />
       </label>
-      <Segmented label="Group by" value={r.gran} onChange={(v) => r.setGran(v as Gran)} options={GRANS} />
+      {!r.running && <Segmented label="Group by" value={r.gran} onChange={(v) => r.setGran(v as Gran)} options={GRANS} />}
     </div>
   );
 }
 
-function LegendRow({ items }: { items: { label: string; color: string; shape?: "dot" | "bar" }[] }) {
+/** Series names under a chart; a running chart also gives each one's total at the end of the range. */
+function LegendRow({ items }: { items: { label: string; color: string; shape?: "dot" | "bar" | "line"; value?: string }[] }) {
   return (
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
       {items.map((s) => (
         <span key={s.label} className="inline-flex items-center gap-1.5">
-          <span className={s.shape === "bar" ? "h-2 w-3 rounded-sm" : "size-2 rounded-full"} style={{ background: s.color }} />
+          <span
+            className={s.shape === "bar" ? "h-2 w-3 rounded-sm" : s.shape === "line" ? "h-0.5 w-3 rounded-full" : "size-2 rounded-full"}
+            style={{ background: s.color }}
+          />
           {s.label}
+          {s.value != null && <span className="tabular font-semibold text-ink">{s.value}</span>}
         </span>
       ))}
     </div>
   );
 }
 
+/** The last number a series has in the rows, or null when it has none. */
+function lastValue(rows: Record<string, string | number | null>[], key: string): number | null {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const v = rows[i][key];
+    if (typeof v === "number") return v;
+  }
+  return null;
+}
+
 /**
  * Time-series chart with its own range presets, From / To dates and Day…Year buckets (same controls as the SEO dashboard).
  * `build` turns the chosen buckets into rows (one key per series); the label of each row is set here.
+ * `running` plots a total so far instead: every bucket `build` gets starts on the first day of the range and ends at its
+ * point, the Day…Year control goes, and the legend gives each series' figure at the end of the range.
  */
 export function RangeTrendChart({
   build,
   series,
   format = fmtCompact,
   height = 300,
+  running = false,
   ...range
 }: RangeProps & {
   build: (buckets: Bucket[], range: { from: Date; to: Date }) => Record<string, string | number | null>[];
   series: Series[];
   format?: (n: number) => string;
+  running?: boolean;
 }) {
-  const r = useRange(range as RangeProps);
+  const r = useRange(range as RangeProps, running);
   const rows = r.buckets.length ? build(r.buckets, r.range).map((row, i) => ({ ...row, label: r.buckets[i].label })) : [];
   return (
     <div>
       <RangeToolbar r={r} />
       <TrendChart data={rows} series={series} format={format} height={height} hideLegend />
-      {series.length > 0 && <LegendRow items={series.map((s) => ({ label: s.label, color: s.color }))} />}
+      {series.length > 0 && (
+        <LegendRow
+          items={series.map((s) => {
+            const end = running ? lastValue(rows, s.key) : null;
+            return { label: s.label, color: s.color, shape: "line" as const, value: end == null ? undefined : format(end) };
+          })}
+        />
+      )}
+    </div>
+  );
+}
+
+export interface FollowerPanel {
+  key: string;
+  label: string;
+  /** smaller text beside the label, e.g. the platform of an account */
+  sub?: string;
+  color: string;
+  /** first and last day the group has follower counts for, or null when it has none */
+  span: { first: string; last: string } | null;
+  /** how to fill the days after the data stops (LinkedIn: import a newer export) */
+  fill?: string;
+}
+
+const shortDay = (d: string) => fmtDate(`${d}T00:00:00Z`);
+
+/**
+ * Followers over time as small multiples: one panel per platform or account, each on its own scale, so a big LinkedIn
+ * page doesn't flatten the smaller accounts. `valueOn` gives a group's total on a day, or null where it has no count;
+ * the change is measured from the day before the range (as the Net new figures are) when that day has a count.
+ */
+export function RangeFollowerPanels({
+  panels,
+  valueOn,
+  height = 150,
+  className = "sm:grid-cols-2",
+  ...range
+}: RangeProps & {
+  panels: FollowerPanel[];
+  valueOn: (key: string, date: Date) => number | null;
+  /** grid columns for the panels */
+  className?: string;
+}) {
+  const r = useRange(range as RangeProps, true);
+  if (!panels.length) return <Empty>No accounts match these filters.</Empty>;
+  return (
+    <div>
+      <RangeToolbar r={r} />
+      <div className={cn("grid grid-cols-1 gap-3", className)}>
+        {panels.map((p) => {
+          const rows = r.buckets.map((b) => ({ label: b.label, day: ymd(b.end), value: valueOn(p.key, b.end) }));
+          const known = rows.filter((x) => x.value != null);
+          const first = known[0];
+          const last = known[known.length - 1];
+          const before = valueOn(p.key, addDays(r.range.from, -1));
+          const startsLate = !!first && before == null;
+          const base = before ?? first?.value ?? null;
+          const change = last?.value != null && base != null ? last.value - base : null;
+          // live accounts are saved once a day, so a count a day or two old is not a gap
+          const endsEarly = !!last && last.day < ymd(addDays(r.range.to, -2));
+          return (
+            <div key={p.key} className="rounded-xl border border-line p-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="inline-flex min-w-0 items-center gap-2 text-sm font-medium">
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
+                  <span className="truncate">{p.label}</span>
+                </span>
+                {p.sub && <span className="shrink-0 text-xs text-muted">{p.sub}</span>}
+              </div>
+              {last?.value != null ? (
+                <>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-xl font-semibold">{fmtNum(last.value)}</span>
+                    {change != null && (
+                      <span className="tabular text-xs text-muted">
+                        <span className="font-semibold text-ink">
+                          {change >= 0 ? "+" : ""}
+                          {fmtNum(change)}
+                        </span>
+                        {base ? ` (${base >= 30 ? fmtPct((change / base) * 100, 1) : "n/m"})` : ""}
+                        {startsLate ? ` since ${shortDay(first.day)}` : ""}
+                        {endsEarly ? ` to ${shortDay(last.day)}` : ""}
+                        {!startsLate && !endsEarly ? " in this range" : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ height }} className="mt-2" role="img" aria-label={`${p.label} followers over time`}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={rows} margin={{ left: 0, right: 8, top: 6, bottom: 0 }}>
+                        <CartesianGrid vertical={false} stroke="var(--line)" />
+                        <XAxis dataKey="label" {...axisProps} minTickGap={28} />
+                        <YAxis {...axisProps} width={52} domain={["auto", "auto"]} allowDecimals={false} tickFormatter={(v) => fmtNum(v)} />
+                        <Tooltip content={<TooltipBox format={fmtNum} />} cursor={{ stroke: "var(--brand)", strokeDasharray: "3 3" }} />
+                        <Line type="linear" dataKey="value" name={p.label} stroke={p.color} strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                  {endsEarly && (
+                    <p className="mt-1 text-[11px] text-muted">
+                      No counts after {shortDay(last.day)}.{p.fill ? ` ${p.fill}` : ""}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <div className="mt-2 flex items-center justify-center rounded-lg bg-surface-2 px-3 text-center text-xs text-muted" style={{ height: height + 28 }}>
+                  {!p.span
+                    ? "No follower history yet."
+                    : p.span.last < r.from
+                      ? `No counts for these dates: the data stops on ${shortDay(p.span.last)}.${p.fill ? ` ${p.fill}` : ""}`
+                      : `No counts for these dates: the history starts on ${shortDay(p.span.first)}.`}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -441,25 +547,6 @@ export function RangePostsVsRateChart({
       <RangeToolbar r={r} />
       <PostsVsRateChart data={rows} height={height} />
       <LegendRow items={[{ label: "Posts", color: "#bfdbfe", shape: "bar" }, { label: "Avg engagement rate", color: "#7653ed" }]} />
-    </div>
-  );
-}
-
-/** Bars of one value per period (e.g. posts published), with the same range controls. */
-export function RangeColumnChart({
-  build,
-  format = (n: number) => String(Math.round(n)),
-  name = "Posts",
-  height = 280,
-  ...range
-}: RangeProps & { build: (buckets: Bucket[]) => number[]; format?: (n: number) => string; name?: string }) {
-  const r = useRange(range as RangeProps);
-  const values = r.buckets.length ? build(r.buckets) : [];
-  const rows = r.buckets.map((b, i) => ({ label: b.label, [name]: values[i] ?? 0 }));
-  return (
-    <div>
-      <RangeToolbar r={r} />
-      <ColumnChart data={rows} dataKey={name} format={format} height={height} />
     </div>
   );
 }

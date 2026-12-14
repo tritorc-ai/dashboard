@@ -156,6 +156,22 @@ h3 {
   }
 }
 
+/* keyboard focus is always visible (several controls remove the browser outline) */
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* a row that scrolls sideways without showing a scrollbar (the filter bar on a phone) */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
 /* all form controls and buttons use the page font */
 input, select, textarea, button { font-family: inherit; }
 

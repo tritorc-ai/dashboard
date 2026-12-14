@@ -207,6 +207,20 @@ export function bucketsBy(from: Date, to: Date, gran: Gran): Bucket[] {
   return out;
 }
 
+/**
+ * Points for a running chart (a total so far): each one spans from the first day of the range up to the point, and is
+ * labelled with that day. One point a day up to about 13 months, then one a week, then one a month.
+ */
+export function runningBuckets(from: Date, to: Date): Bucket[] {
+  const days = Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
+  const gran: Gran = days <= 400 ? "day" : days <= 1500 ? "week" : "month";
+  const last = new Date(addDays(to, 1).getTime() - 1);
+  return bucketsBy(from, to, gran).map((b) => {
+    const end = b.end > last ? last : b.end;
+    return { key: ymd(end), label: bucketLabel(end, "day"), start: from, end };
+  });
+}
+
 export function postsInBucket(posts: Post[], b: Bucket) {
   const s = b.start.getTime();
   const e = b.end.getTime();
@@ -223,6 +237,10 @@ export interface FollowerIndex {
   byAccount: Map<string, Map<string, number>>;
   /** accountId -> its oldest snapshot, used before an account's history begins */
   earliest: Map<string, { date: string; value: number }>;
+  /** accountId -> the newest day it has a count for (LinkedIn: the end of the last export) */
+  latest: Map<string, string>;
+  /** accountId -> platform name, for notes about missing history */
+  platform: Map<string, string>;
   firstDate: string;
   lastDate: string;
 }
@@ -230,6 +248,7 @@ export interface FollowerIndex {
 export function indexFollowers(ds: Dataset): FollowerIndex {
   const byAccount = new Map<string, Map<string, number>>();
   const earliest = new Map<string, { date: string; value: number }>();
+  const latest = new Map<string, string>();
   let first = "9999";
   let last = "0000";
   for (const f of ds.followers) {
@@ -238,10 +257,62 @@ export function indexFollowers(ds: Dataset): FollowerIndex {
     m.set(f.date, f.followers);
     const e = earliest.get(f.accountId);
     if (!e || f.date < e.date) earliest.set(f.accountId, { date: f.date, value: f.followers });
+    if (f.date > (latest.get(f.accountId) ?? "")) latest.set(f.accountId, f.date);
     if (f.date < first) first = f.date;
     if (f.date > last) last = f.date;
   }
-  return { byAccount, earliest, firstDate: first, lastDate: last };
+  const platform = new Map(ds.accounts.map((a) => [a.id, a.platform as string]));
+  return { byAccount, earliest, latest, platform, firstDate: first, lastDate: last };
+}
+
+export interface FollowerCoverage {
+  /** Accounts whose growth over the period is measured: their history starts by the day before it and has data inside it. */
+  ids: string[];
+  /** Left out because their history starts after the period does: platform -> the day it starts */
+  startsLate: Map<string, string>;
+  /** Left out because their data stops before the period starts: platform -> the last day there is */
+  noData: Map<string, string>;
+  /** Measured, but only up to this day (platform -> last day), because their data stops before the period ends */
+  endsEarly: Map<string, string>;
+}
+
+/**
+ * Which accounts' follower growth over [from, to] is known rather than assumed. Before an account's history starts or after
+ * its data stops, `followersOn` can only repeat the nearest count, which would show growth as zero.
+ */
+export function followerCoverage(idx: FollowerIndex, accountIds: string[], from: Date, to: Date): FollowerCoverage {
+  const before = ymd(addDays(from, -1));
+  const start = ymd(from);
+  const lateEnd = ymd(addDays(to, -2)); // live accounts are saved daily: a missed sync is not a gap
+  const out: FollowerCoverage = { ids: [], startsLate: new Map(), noData: new Map(), endsEarly: new Map() };
+  const keep = (m: Map<string, string>, p: string, d: string, pick: (a: string, b: string) => boolean) => {
+    const cur = m.get(p);
+    if (cur == null || pick(d, cur)) m.set(p, d);
+  };
+  for (const id of accountIds) {
+    const first = idx.earliest.get(id);
+    const last = idx.latest.get(id);
+    if (!first || !last) continue; // no follower data at all
+    const p = idx.platform.get(id) ?? id;
+    if (first.date > before) keep(out.startsLate, p, first.date, (a, b) => a < b);
+    else if (last < start) keep(out.noData, p, last, (a, b) => a > b);
+    else {
+      out.ids.push(id);
+      if (last < lateEnd) keep(out.endsEarly, p, last, (a, b) => a < b);
+    }
+  }
+  return out;
+}
+
+/** A short note naming what a follower-growth figure leaves out, or undefined when it covers every account. */
+export function coverageNote(c: FollowerCoverage): string | undefined {
+  const day = (d: string) => fmtDate(`${d}T00:00:00Z`, { year: undefined });
+  const parts = [
+    ...[...c.endsEarly].map(([p, d]) => `${p} counted to ${day(d)} (last data)`),
+    ...[...c.noData].map(([p, d]) => `${p} not counted: no data after ${day(d)}`),
+    ...[...c.startsLate].map(([p, d]) => `${p} not counted: history starts ${day(d)}`),
+  ];
+  return parts.length ? parts.join(" · ") : undefined;
 }
 
 /** Total followers across accounts on (or just before) a date. */
@@ -269,4 +340,31 @@ export function followersOn(idx: FollowerIndex, accountIds: string[], date: Date
     }
   }
   return total;
+}
+
+/**
+ * Followers of a group of accounts on a day, only where their history has a count: null before every account's history
+ * has begun and after all of them have stopped (an account whose data stops earlier keeps its last count).
+ */
+export function followersKnownOn(idx: FollowerIndex, accountIds: string[], date: Date): number | null {
+  const d = ymd(date);
+  const ids = accountIds.filter((id) => idx.byAccount.has(id));
+  if (!ids.length) return null;
+  if (ids.some((id) => d < (idx.earliest.get(id)?.date ?? "")) || ids.every((id) => d > (idx.latest.get(id) ?? ""))) return null;
+  return followersOn(idx, ids, date);
+}
+
+/** First and last day followersKnownOn has a count for a group of accounts, or null when none of them has history. */
+export function followerSpan(idx: FollowerIndex, accountIds: string[]): { first: string; last: string } | null {
+  const ids = accountIds.filter((id) => idx.byAccount.has(id));
+  if (!ids.length) return null;
+  const first = ids.reduce((m, id) => {
+    const e = idx.earliest.get(id)?.date ?? "";
+    return e > m ? e : m;
+  }, "");
+  const last = ids.reduce((m, id) => {
+    const l = idx.latest.get(id) ?? "";
+    return l > m ? l : m;
+  }, "");
+  return { first, last };
 }

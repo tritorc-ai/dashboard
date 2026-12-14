@@ -1,4 +1,4 @@
-import type { AudienceRow, DailyPoint, Format, Post } from "../types";
+import type { AudienceRow, DailyPoint, FollowerPoint, Format, Post } from "../types";
 import { readDaily } from "./daily-store";
 import { BASE_POST, clean, hashtags, tag } from "./load-exports";
 
@@ -246,16 +246,21 @@ function fbFormat(p: FbPost): Format {
   return "Text";
 }
 
-async function fetchFacebook(pageId: string, userToken: string, r: Redactor, warnings: Set<string>) {
-  // Page endpoints (posts, insights) want a Page token. With a user token that has access to the
-  // page, Meta hands one out here; if that fails (the token already is a Page token) keep using it.
-  let token = userToken;
+/**
+ * Page endpoints (posts, insights) want a Page token. With a user token that has access to the
+ * page, Meta hands one out here; if that fails (the token already is a Page token) keep using it.
+ */
+async function pageToken(pageId: string, userToken: string, r: Redactor): Promise<string> {
   try {
     const t = await graph<{ access_token?: string }>(pageId, { fields: "access_token" }, userToken, r);
-    if (t.access_token) token = t.access_token;
+    return t.access_token || userToken;
   } catch {
-    /* fall back to the token as given */
+    return userToken;
   }
+}
+
+async function fetchFacebook(pageId: string, userToken: string, r: Redactor, warnings: Set<string>) {
+  const token = await pageToken(pageId, userToken, r);
   const followersP = graph<{ followers_count?: number; fan_count?: number }>(pageId, { fields: "followers_count,fan_count" }, token, r)
     .then((x) => x.followers_count ?? x.fan_count ?? null)
     .catch((e) => {
@@ -356,6 +361,10 @@ async function fetchInstagram(igId: string, token: string, r: Redactor, warnings
     ]);
     const caption = clean(m.caption ?? "");
     const format = igFormat(m);
+    // Meta sometimes answers 0 for reach and views while its own like count shows people saw the post: a post with
+    // likes or comments was seen, so such a zero means "not available" (and must not overwrite a good earlier value).
+    const engaged = (m.like_count ?? 0) + (m.comments_count ?? 0) > 0;
+    const seen = (n: number | null) => (n === 0 && engaged ? null : n);
     return {
       ...BASE_POST,
       id: `ig-${m.id}`,
@@ -369,14 +378,14 @@ async function fetchInstagram(igId: string, token: string, r: Redactor, warnings
       format,
       hashtags: hashtags(caption),
       ...tag(caption),
-      impressions: views,
-      reach,
+      impressions: seen(views),
+      reach: seen(reach),
       likes: m.like_count ?? 0,
       comments: m.comments_count ?? 0,
       shares: shares ?? 0,
       saves: saved,
       clicks: null,
-      videoViews: format === "Reel" || format === "Video" ? views : null,
+      videoViews: format === "Reel" || format === "Video" ? seen(views) : null,
     };
   });
 
@@ -430,6 +439,147 @@ async function fetchIgAudience(igId: string, token: string, r: Redactor, warning
     out.push({ accountId: "ig-group", dimension: "Age & gender", label: band, value: pa(b.men), secondary: pa(b.women), unit: "percent" });
   }
   return out;
+}
+
+/* ---------- two years of follower history ---------- */
+
+/**
+ * Meta keeps Page and Instagram insights for two years, so a 30-day or 12-month view (and the period before it) can start
+ * from the real count on its first day instead of the first count this dashboard saved. Fetched once: the follower store keeps
+ * the days, and later syncs only ask for what is still missing.
+ */
+const DEEP_DAYS = 729;
+const DEEP_RETRY_MS = 60 * 60 * 1000;
+const deepState = globalThis as unknown as { __tritorcMetaDeepAt?: number };
+const ymdOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const dayStart = (d: string) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 1000);
+
+/** Up to 50 GET requests in one call. Each answer is its parsed body, or null when Meta refused that one request. */
+async function graphBatch<T>(urls: string[], token: string, r: Redactor): Promise<(T | null)[]> {
+  const res = await fetch("https://graph.facebook.com", {
+    method: "POST",
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ batch: JSON.stringify(urls.map((u) => ({ method: "GET", relative_url: `${VERSION}/${u}` }))), include_headers: "false" }),
+  });
+  if (!res.ok) throw new Error(r.clean(`Meta API ${res.status}`));
+  const items = (await res.json()) as ({ code?: number; body?: string } | null)[];
+  return items.map((x) => {
+    if (!x || x.code !== 200 || !x.body) return null;
+    try {
+      return JSON.parse(x.body) as T;
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** The days in Meta's two-year window (yesterday back) that `have` has no count for. The oldest week is left out: Meta's edge moves daily. */
+function missingDays(have: Set<string>): string[] {
+  const out: string[] = [];
+  const today = ymdOf(Date.now());
+  for (let t = Date.now() - (DEEP_DAYS - 7) * 86_400_000; ymdOf(t) < today; t += 86_400_000) if (!have.has(ymdOf(t))) out.push(ymdOf(t));
+  return out;
+}
+
+/** Facebook: Meta reports the Page's total follows for every day, so these are the exact counts. Only windows with a missing day are asked for. */
+async function fbDeepHistory(pageId: string, token: string, missing: string[], r: Redactor): Promise<FollowerDay[]> {
+  const now = Math.floor(Date.now() / 1000);
+  const want = new Set(missing);
+  const windows: [number, number][] = [];
+  for (let s = now - DEEP_DAYS * 86_400; s < now; s += 90 * 86_400) {
+    const w: [number, number] = [s, Math.min(s + 90 * 86_400, now)];
+    if (missing.some((d) => dayStart(d) + 86_400 > w[0] && dayStart(d) < w[1] + 86_400)) windows.push(w);
+  }
+  const parts = await pool(windows, ([since, until]) =>
+    graph<InsightsResponse>(`${pageId}/insights`, { metric: "page_follows", period: "day", since: String(since), until: String(until) }, token, r),
+  );
+  const out = new Map<string, number>();
+  for (const res of parts)
+    for (const v of res.data?.[0]?.values ?? []) if (typeof v.value === "number" && v.end_time && want.has(dayOf(v.end_time))) out.set(dayOf(v.end_time), v.value);
+  return [...out].map(([date, followers]) => ({ date, followers }));
+}
+
+/**
+ * Instagram gives no past totals, only each day's follows and unfollows. Walk back from the newest saved count: the total at
+ * the end of a day is the next day's total minus that next day's follows plus its unfollows. Every saved count on the way is
+ * kept as it is and the walk restarts from it, so only the days in between are worked out. A day Meta does not answer
+ * leaves a gap up to the next saved count, which a later sync fills.
+ */
+async function igDeepHistory(igId: string, token: string, known: Map<string, number>, r: Redactor): Promise<FollowerDay[]> {
+  const latest = [...known.keys()].sort().at(-1);
+  if (!latest) return [];
+  const oldest = ymdOf(Date.now() - DEEP_DAYS * 86_400_000);
+  const before = (d: string) => ymdOf(Date.parse(`${d}T00:00:00Z`) - 86_400_000);
+  const days: string[] = []; // the newest saved day, then each day before it
+  for (let t = Date.parse(`${latest}T00:00:00Z`); ymdOf(t) > oldest; t -= 86_400_000) days.push(ymdOf(t));
+  const needed = days.filter((d) => !known.has(before(d))); // the follows of day d are needed when the day before has no count
+
+  type Breakdown = { data?: { total_value?: { breakdowns?: { results?: { dimension_values?: string[]; value?: number }[] }[] } }[] };
+  const chunks: string[][] = [];
+  for (let i = 0; i < needed.length; i += 50) chunks.push(needed.slice(i, i + 50));
+  const answers = await pool(chunks, (chunk) =>
+    graphBatch<Breakdown>(
+      chunk.map((d) => `${igId}/insights?metric=follows_and_unfollows&period=day&metric_type=total_value&breakdown=follow_type&since=${dayStart(d)}&until=${dayStart(d) + 86_400}`),
+      token,
+      r,
+    ),
+  );
+  const net = new Map<string, number>();
+  chunks.forEach((chunk, i) =>
+    chunk.forEach((d, k) => {
+      const res = answers[i][k];
+      if (!res?.data) return;
+      const rows = res.data[0]?.total_value?.breakdowns?.[0]?.results ?? [];
+      const count = (type: string) => rows.find((x) => x.dimension_values?.[0] === type)?.value ?? 0;
+      net.set(d, count("FOLLOWER") - count("NON_FOLLOWER"));
+    }),
+  );
+
+  const out: FollowerDay[] = [];
+  let total: number | null = known.get(latest)!;
+  for (const d of days) {
+    const saved = known.get(before(d));
+    if (saved != null) {
+      total = saved;
+      continue;
+    }
+    const n = net.get(d);
+    total = total == null || n == null ? null : Math.max(0, total - n);
+    if (total != null) out.push({ date: before(d), followers: total });
+  }
+  return out;
+}
+
+/**
+ * Facebook and Instagram follower counts for the days of Meta's two-year window that `known` has none for. Returns nothing
+ * once every day is there, and tries at most once an hour. Never throws.
+ */
+export async function fetchMetaFollowerBackfill(known: FollowerPoint[]): Promise<FollowerPoint[]> {
+  const token = process.env.META_ACCESS_TOKEN?.trim();
+  const pageId = process.env.META_PAGE_ID?.trim();
+  const igId = process.env.META_IG_USER_ID?.trim();
+  if (!token || (!pageId && !igId)) return [];
+  if (Date.now() - (deepState.__tritorcMetaDeepAt ?? 0) < DEEP_RETRY_MS) return [];
+
+  const counts = (id: string) => new Map(known.filter((p) => p.accountId === id).map((p) => [p.date, p.followers]));
+  const fbKnown = counts("fb-group");
+  const igKnown = counts("ig-group");
+  const fbMissing = pageId ? missingDays(new Set(fbKnown.keys())) : [];
+  const igMissing = igId && igKnown.size ? missingDays(new Set(igKnown.keys())) : []; // Instagram needs a saved count to work back from
+  if (!fbMissing.length && !igMissing.length) return [];
+  deepState.__tritorcMetaDeepAt = Date.now();
+
+  const r = new Redactor([token, process.env.META_APP_SECRET?.trim() ?? ""]);
+  const failed = (label: string) => (e: unknown) => {
+    console.error(`${label} follower history not fetched:`, e instanceof Error ? r.clean(e.message) : e);
+    return [] as FollowerDay[];
+  };
+  const [fb, ig] = await Promise.all([
+    fbMissing.length ? pageToken(pageId!, token, r).then((t) => fbDeepHistory(pageId!, t, fbMissing, r)).catch(failed("Facebook")) : [],
+    igMissing.length ? igDeepHistory(igId!, token, igKnown, r).catch(failed("Instagram")) : [],
+  ]);
+  return [...fb.map((h) => ({ accountId: "fb-group", ...h })), ...ig.map((h) => ({ accountId: "ig-group", ...h }))];
 }
 
 /* ---------- entry point ---------- */

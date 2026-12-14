@@ -2,13 +2,14 @@ import type { Dataset, Post, Target } from "./types";
 import {
   addDays,
   avg,
+  coverageNote,
   engagementRate,
+  followerCoverage,
   engagements,
   followersOn,
   fmtPct,
   groupBy,
   median,
-  postsInBucket,
   sum,
   sumOrNull,
   timeBuckets,
@@ -38,27 +39,39 @@ export interface Kpi {
   note?: string;
 }
 
+/**
+ * Net followers gained over the period by the accounts whose growth is measured (see followerCoverage), and the same for
+ * the period before. That one is null unless the same accounts are fully measured in both, so the two compare like for like.
+ */
+export function followerGrowth(d: Pick<Derived, "range" | "accountIds" | "followerIndex">) {
+  const { range, accountIds, followerIndex: fi } = d;
+  const cov = followerCoverage(fi, accountIds, range.from, range.to);
+  if (!cov.ids.length) return { cov, net: null, prevNet: null };
+  const net = followersOn(fi, cov.ids, range.to) - followersOn(fi, cov.ids, addDays(range.from, -1));
+  const prevCov = followerCoverage(fi, cov.ids, range.prevFrom, range.prevTo);
+  const comparable = !cov.endsEarly.size && !prevCov.endsEarly.size && prevCov.ids.length === cov.ids.length;
+  const prevNet = comparable ? followersOn(fi, cov.ids, range.prevTo) - followersOn(fi, cov.ids, addDays(range.prevFrom, -1)) : null;
+  return { cov, net, prevNet };
+}
+
 export function buildKpis(d: Derived): Kpi[] {
   const { range, accountIds, followerIndex: fi, inPeriod: cur, prevPeriod: prev } = d;
   const buckets = timeBuckets(range.from, range.to);
-  const per = <T,>(fn: (ps: Post[]) => T) => buckets.map((b) => fn(postsInBucket(cur, b)));
+  // sparklines show a total so far: each point covers the posts from the start of the period up to it
+  const per = <T,>(fn: (ps: Post[]) => T) => buckets.map((b) => fn(cur.filter((p) => Date.parse(p.publishedAt) <= b.end.getTime())));
 
   const folEnd = followersOn(fi, accountIds, range.to);
-  const folStart = followersOn(fi, accountIds, addDays(range.from, -1));
   const folPrevEnd = followersOn(fi, accountIds, range.prevTo);
-  const folPrevStart = followersOn(fi, accountIds, addDays(range.prevFrom, -1));
   const hasPrev = d.prevAvailable && range.days > 0;
+  const growth = followerGrowth(d);
 
   const followerSpark = buckets.map((b) => followersOn(fi, accountIds, b.end > range.to ? range.to : b.end));
-  const netSpark = buckets.map((b) => {
-    const s = followersOn(fi, accountIds, addDays(b.start < range.from ? range.from : b.start, -1));
-    const e = followersOn(fi, accountIds, b.end > range.to ? range.to : b.end);
-    return e - s;
-  });
+  const netStart = growth.cov.ids.length ? followersOn(fi, growth.cov.ids, addDays(range.from, -1)) : 0;
+  const netSpark = buckets.map((b) => (growth.cov.ids.length ? followersOn(fi, growth.cov.ids, b.end > range.to ? range.to : b.end) - netStart : null));
 
   return [
     { id: "followers", label: "Followers", value: folEnd, prev: hasPrev ? folPrevEnd : null, kind: "num", spark: followerSpark, note: "end of period" },
-    { id: "netNew", label: "Net new followers", value: folEnd - folStart, prev: hasPrev ? folPrevEnd - folPrevStart : null, kind: "num", spark: netSpark },
+    { id: "netNew", label: "Net new followers", value: growth.net, prev: hasPrev ? growth.prevNet : null, kind: "num", spark: netSpark, note: coverageNote(growth.cov) },
     { id: "posts", label: "Posts published", value: cur.length, prev: hasPrev ? prev.length : null, kind: "num", spark: per((p) => p.length) },
     { id: "impressions", label: "Impressions / views", value: sumOrNull(cur, (p) => p.impressions), prev: hasPrev ? sumOrNull(prev, (p) => p.impressions) : null, kind: "compact", spark: per((p) => sumOrNull(p, (x) => x.impressions)), note: "definitions differ by platform" },
     { id: "engagements", label: "Engagements", value: sum(cur, engagements), prev: hasPrev ? sum(prev, engagements) : null, kind: "num", spark: per((p) => sum(p, engagements)), note: "likes + comments + shares + saves" },
@@ -88,8 +101,11 @@ export function monthActual(
       return sum(inMonth, engagements);
     case "leads":
       return sum(inMonth, (p) => p.leads);
-    case "newFollowers":
-      return followersOn(fi, accountIds, monthEnd) - followersOn(fi, accountIds, addDays(monthStart, -1));
+    case "newFollowers": {
+      // only accounts whose history covers the month: the rest would count as zero growth
+      const ids = followerCoverage(fi, accountIds, monthStart, monthEnd).ids;
+      return followersOn(fi, ids, monthEnd) - followersOn(fi, ids, addDays(monthStart, -1));
+    }
   }
 }
 
@@ -103,7 +119,7 @@ export interface Highlight {
 /** Rule-based callouts (no AI): simple, explainable comparisons. */
 export function buildHighlights(d: Derived, ds: Dataset): Highlight[] {
   const out: Highlight[] = [];
-  const { inPeriod: current, matching, today, accountIds, followerIndex: fi, range } = d;
+  const { inPeriod: current, matching, today, accountIds, range } = d;
 
   // best post of the last 7 days
   const weekAgo = addDays(today, -6).getTime();
@@ -145,10 +161,11 @@ export function buildHighlights(d: Derived, ds: Dataset): Highlight[] {
       detail: `${fmtPct(byFormat[0].er)} average across ${byFormat[0].n} posts in this period.`,
     });
 
-  // follower movement
-  const net = followersOn(fi, accountIds, range.to) - followersOn(fi, accountIds, addDays(range.from, -1));
-  const prevNet = followersOn(fi, accountIds, range.prevTo) - followersOn(fi, accountIds, addDays(range.prevFrom, -1));
-  if (d.prevAvailable && range.days && prevNet > 0 && net < prevNet * 0.6)
+  // follower movement, only when the same accounts are measured over both periods
+  const { net, prevNet } = followerGrowth(d);
+  if (net == null || prevNet == null) {
+    /* no like-for-like comparison */
+  } else if (d.prevAvailable && range.days && prevNet > 0 && net < prevNet * 0.6)
     out.push({
       tone: "warn",
       title: "Follower growth has slowed",

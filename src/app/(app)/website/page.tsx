@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Download, FileUp, Trash2 } from "lucide-react";
 import { Badge, BarList, Button, Card, CardHeader, Delta, Empty, PageHeader, PlatformTag } from "@/components/ui";
 import { RangeTrendChart } from "@/components/charts";
+import { DateRangePicker } from "@/components/date-range";
 import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useData } from "@/components/data-provider";
@@ -143,6 +144,8 @@ export default function WebsitePage() {
         }
       />
 
+      <DateRangePicker />
+
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted">
         {(() => {
           const ga = ds.live?.ga4;
@@ -181,8 +184,9 @@ export default function WebsitePage() {
 
           <div className="mt-4 grid grid-cols-1 gap-4">
             <Card>
-              <CardHeader title="Social sessions over time" hint="Organic posts vs paid ads" />
+              <CardHeader title="Social sessions over time" hint="Running total from the start of the range · organic posts vs paid ads" />
               <RangeTrendChart
+                running
                 initialFrom={view.chart.from}
                 initialTo={view.chart.to}
                 min={view.chart.min}
@@ -300,7 +304,7 @@ export default function WebsitePage() {
                   </tbody>
                 </table>
               ) : (
-                <Empty>No visits matched to posts yet. Create each post's link on the UTM links page before posting, then attach the published post there.</Empty>
+                <Empty>No visits matched to posts yet. Create each post&apos;s link on the UTM links page before posting, then attach the published post there.</Empty>
               )}
               <p className="mt-2 text-xs text-muted">
                 Visits from social links without a post-level tag still count in the totals above, but can’t be tied to a single post.
@@ -372,7 +376,7 @@ export default function WebsitePage() {
 
       <Card className="mt-4">
         <CardHeader title="Import GA4 data" hint="One CSV covers everything on this page" />
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
             <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm hover:bg-surface-2">
               <FileUp className="size-5 text-muted" />

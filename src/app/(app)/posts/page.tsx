@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Download, Search } from "lucide-react";
 import { Badge, Button, Card, Empty, PageHeader, PlatformTag } from "@/components/ui";
+import { DateRangePicker } from "@/components/date-range";
 import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -79,6 +80,8 @@ export default function PostsPage() {
     columns,
     state: { sorting, columnVisibility: visibility, globalFilter: search },
     onSortingChange: setSorting,
+    // a header click flips between the two directions instead of passing through an unsorted state
+    enableSortingRemoval: false,
     onColumnVisibilityChange: setVisibility,
     onGlobalFilterChange: setSearch,
     globalFilterFn: (row, _id, q: string) => {
@@ -139,6 +142,7 @@ export default function PostsPage() {
           </Button>
         }
       />
+      <DateRangePicker />
       <Card className="p-0 sm:p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <div className="relative min-w-52 flex-1">

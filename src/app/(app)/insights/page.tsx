@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { BarList, Card, CardHeader, Empty, PageHeader, PlatformTag } from "@/components/ui";
 import { Heatmap, RangePostsVsRateChart } from "@/components/charts";
+import { DateRangePicker } from "@/components/date-range";
 import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -90,6 +91,7 @@ export default function InsightsPage() {
     return (
       <>
         <PageHeader title="Content insights" />
+        <DateRangePicker />
         <Empty>No posts in this selection. Widen the date range or clear a filter.</Empty>
       </>
     );
@@ -97,6 +99,7 @@ export default function InsightsPage() {
   return (
     <>
       <PageHeader title="Content insights" description="What to publish more of, what to improve, and when to post. Based on posts in the selected period — treat small samples (under ~10 posts) as hints, not conclusions." />
+      <DateRangePicker />
 
       <div className="grid grid-cols-1 gap-4">
         <Card>

@@ -54,6 +54,10 @@ export function PageHeader({
   description?: string;
   actions?: ReactNode;
 }) {
+  // the tab and the browser history name the page, not just the app
+  useEffect(() => {
+    document.title = `${title} · TRITORC Social Analytics`;
+  }, [title]);
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
@@ -94,7 +98,7 @@ export function Select({
     <select
       {...props}
       className={cn(
-        "h-9 rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium outline-none hover:border-brand focus-visible:border-brand",
+        "h-9 shrink-0 rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium outline-none hover:border-brand focus-visible:border-brand",
         className,
       )}
     />
@@ -190,7 +194,8 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex gap-0.5 rounded-full border border-line bg-surface-2 p-0.5">
+    // max-w-full + scroll: a switch with several options scrolls sideways on a phone instead of widening the page
+    <div role="group" aria-label={label} className="no-scrollbar inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full border border-line bg-surface-2 p-0.5">
       {options.map((o) => (
         <button
           key={o.value}

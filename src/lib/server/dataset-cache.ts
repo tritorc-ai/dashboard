@@ -30,11 +30,41 @@ function loadFile(s: State) {
   }
 }
 
+/** The copy saved on disk by the last successful refresh (null when there is none). */
+function readSaved(): Dataset | null {
+  try {
+    const ds = JSON.parse(fs.readFileSync(FILE, "utf8")) as Dataset;
+    return ds && Array.isArray(ds.posts) ? ds : null;
+  } catch {
+    return null;
+  }
+}
+
+const INSIGHT_FIELDS = ["reach", "impressions", "videoViews", "saves"] as const;
+
+/**
+ * When Meta fails to answer a post's insights (or answers with nothing) for one refresh, keep the figures the last good
+ * refresh had instead of wiping them: a post's reach and views only ever grow, so an empty answer is never the truth.
+ */
+function keepKnownInsights(next: Dataset, prev: Dataset | null) {
+  if (!prev) return;
+  const before = new Map(prev.posts.map((p) => [p.id, p]));
+  for (const p of next.posts) {
+    if (p.platform !== "Instagram" && p.platform !== "Facebook") continue;
+    const old = before.get(p.id);
+    if (!old) continue;
+    for (const f of INSIGHT_FIELDS) {
+      if (p[f] == null && old[f] != null && old[f] > 0) (p as unknown as Record<string, number | null>)[f] = old[f];
+    }
+  }
+}
+
 function refresh(s: State, force: boolean): Promise<void> {
   s.running ??= (async () => {
     try {
       const ds = await buildDataset({ force });
       if (ds) {
+        keepKnownInsights(ds, readSaved() ?? s.ds);
         s.ds = ds;
         s.at = Date.now();
         try {

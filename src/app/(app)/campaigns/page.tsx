@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { BarList, Button, Card, CardHeader, Empty, PageHeader, Segmented, Select } from "@/components/ui";
+import { DateRangePicker } from "@/components/date-range";
 import { PageLoading } from "@/components/loading";
 import { useData } from "@/components/data-provider";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -168,6 +169,8 @@ export default function CampaignsPage() {
   return (
     <>
       <PageHeader title="Campaigns" description="Group posts into campaigns to see what a push actually delivered — from impressions down to qualified leads." />
+
+      <DateRangePicker />
 
       <MetaAdsCard ds={ds} from={ymd(d.range.from)} to={ymd(d.range.to)} />
 

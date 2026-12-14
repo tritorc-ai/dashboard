@@ -1,7 +1,7 @@
 import type { Account, DailyPoint, Dataset, FollowerPoint, Post, Target } from "../types";
 import { loadFromExports } from "./load-exports";
 import { fetchGa4 } from "./ga4-api";
-import { fetchMeta, type MetaLive } from "./meta-api";
+import { fetchMeta, fetchMetaFollowerBackfill, type MetaLive } from "./meta-api";
 import { fetchMetaAds } from "./meta-ads";
 import { fetchYouTube } from "./youtube-api";
 import { readLinks } from "./utm-store";
@@ -93,6 +93,12 @@ export async function buildDataset(opts: { force?: boolean } = {}): Promise<Data
     ...(meta.data?.instagram?.history ?? []).map((h) => ({ accountId: "ig-group", ...h })),
   ];
   if (livePoints.length) base.followers = await mergeFollowerHistory(base.followers, livePoints, backfill);
+  // Meta keeps two years of follower insights: fetch the days older than the saved history once, so a period starts from
+  // the real count on its first day. The store keeps them, so later syncs skip this.
+  if (meta.data && livePoints.length) {
+    const older = await fetchMetaFollowerBackfill(base.followers);
+    if (older.length) base.followers = await mergeFollowerHistory(base.followers, [], older);
+  }
 
   // Daily account-level numbers (reach, engagements, new followers) up to today; saved so the history outgrows Meta's one-month window.
   const dailyNew: DailyPoint[] = [
