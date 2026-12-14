@@ -394,6 +394,49 @@ async function fetchInstagram(igId: string, token: string, r: Redactor, warnings
   return { followers, posts, history, daily };
 }
 
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+/** Meta gives countries as two-letter codes ("IN"); the exports and the Audience page use names ("India"). */
+function countryName(code: string): string {
+  try {
+    return /^[A-Za-z]{2}$/.test(code) ? regionNames.of(code.toUpperCase()) || code : code;
+  } catch {
+    return code;
+  }
+}
+
+/**
+ * Facebook Page follower demographics -> the same rows the Audience page draws. Meta reports followers by country and by city
+ * only: it no longer reports a Page's age and gender, so that card stays as the Business Suite export has it (when one is loaded).
+ */
+async function fetchFbAudience(pageId: string, userToken: string, r: Redactor, warnings: Set<string>): Promise<AudienceRow[]> {
+  const token = await pageToken(pageId, userToken, r);
+  const latest = async (metric: string): Promise<Record<string, number>> => {
+    try {
+      const res = await graph<InsightsResponse>(`${pageId}/insights`, { metric, period: "day" }, token, r);
+      const values = res.data?.[0]?.values ?? [];
+      for (let i = values.length - 1; i >= 0; i--) {
+        const v = values[i].value;
+        if (v && typeof v === "object" && Object.keys(v).length) return v;
+      }
+    } catch (e) {
+      warnings.add(`${metric}: ${e instanceof Error ? e.message : "failed"}`);
+    }
+    return {};
+  };
+  const [country, city] = await Promise.all([latest("page_follows_country"), latest("page_follows_city")]);
+  // Meta lists every country but only the biggest cities, so a city's share is taken of all followers (the country total)
+  const everyone = Object.values(country).reduce((s, n) => s + (typeof n === "number" ? n : 0), 0);
+  const rows = (counts: Record<string, number>, dimension: string, label: (k: string) => string): AudienceRow[] => {
+    const entries = Object.entries(counts).filter(([, n]) => typeof n === "number" && n > 0);
+    const total = everyone || entries.reduce((s, [, n]) => s + n, 0);
+    return entries
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([k, n]) => ({ accountId: "fb-group", dimension, label: label(k), value: (n / total) * 100, unit: "percent" as const }));
+  };
+  return [...rows(country, "Top countries", countryName), ...rows(city, "Top towns/cities", (k) => k)];
+}
+
 /** Instagram follower demographics -> the same rows the Audience page already draws. */
 async function fetchIgAudience(igId: string, token: string, r: Redactor, warnings: Set<string>): Promise<AudienceRow[]> {
   const out: AudienceRow[] = [];
@@ -421,7 +464,7 @@ async function fetchIgAudience(igId: string, token: string, r: Redactor, warning
   };
 
   const pc = pct(country);
-  for (const x of top(country, 10)) out.push({ accountId: "ig-group", dimension: "Top countries", label: x.dimension_values[0], value: pc(x.value), unit: "percent" });
+  for (const x of top(country, 10)) out.push({ accountId: "ig-group", dimension: "Top countries", label: countryName(x.dimension_values[0]), value: pc(x.value), unit: "percent" });
   const pt = pct(city);
   for (const x of top(city, 10)) out.push({ accountId: "ig-group", dimension: "Top towns/cities", label: x.dimension_values[0], value: pt(x.value), unit: "percent" });
 
@@ -601,11 +644,13 @@ export async function fetchMeta(force = false): Promise<MetaResult> {
     return undefined;
   };
 
-  const [facebook, instagram, audience] = await Promise.all([
+  const [facebook, instagram, igAudience, fbAudience] = await Promise.all([
     pageId ? fetchFacebook(pageId, token, r, fbWarnings).catch(fail("Facebook")) : undefined,
     igId ? fetchInstagram(igId, token, r, igWarnings).catch(fail("Instagram")) : undefined,
     igId ? fetchIgAudience(igId, token, r, igWarnings).catch(() => [] as AudienceRow[]) : ([] as AudienceRow[]),
+    pageId ? fetchFbAudience(pageId, token, r, fbWarnings).catch(() => [] as AudienceRow[]) : ([] as AudienceRow[]),
   ]);
+  const audience = [...igAudience, ...fbAudience];
 
   if (!facebook && !instagram) {
     // keep serving the last good copy if there is one

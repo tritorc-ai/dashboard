@@ -220,6 +220,10 @@ function mergeMeta(ds: Dataset, meta: MetaLive) {
   }
   ds.posts.sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));
 
-  // live follower demographics replace the exported ones for Instagram
-  if (meta.audience.length) ds.audience = [...ds.audience.filter((a) => a.accountId !== "ig-group"), ...meta.audience];
+  // live follower demographics replace the exported ones, card by card: a card Meta does not answer (Facebook's age and
+  // gender) stays as the export has it
+  if (meta.audience.length) {
+    const live = new Set(meta.audience.map((a) => `${a.accountId}|${a.dimension}`));
+    ds.audience = [...ds.audience.filter((a) => !live.has(`${a.accountId}|${a.dimension}`)), ...meta.audience];
+  }
 }

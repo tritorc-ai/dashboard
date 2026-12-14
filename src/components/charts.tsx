@@ -464,7 +464,18 @@ export function RangeFollowerPanels({
       <RangeToolbar r={r} />
       <div className={cn("grid grid-cols-1 gap-3", className)}>
         {panels.map((p) => {
-          const rows = r.buckets.map((b) => ({ label: b.label, day: ymd(b.end), value: valueOn(p.key, b.end) }));
+          const lastDay = p.span?.last;
+          const rows = r.buckets.map((b) => {
+            let value = valueOn(p.key, b.end);
+            let day = ymd(b.end);
+            // a long range plots one point per month or year: the newest bucket can end after the data does, so it takes the
+            // last day that has a count instead of showing nothing (and wrongly saying the data stops at the bucket before)
+            if (value == null && lastDay && lastDay >= ymd(b.start) && lastDay < day) {
+              value = valueOn(p.key, new Date(`${lastDay}T00:00:00Z`));
+              day = lastDay;
+            }
+            return { label: b.label, day, value };
+          });
           const known = rows.filter((x) => x.value != null);
           const first = known[0];
           const last = known[known.length - 1];
