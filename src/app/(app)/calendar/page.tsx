@@ -7,6 +7,7 @@ import { PageLoading } from "@/components/loading";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useData } from "@/components/data-provider";
 import { FestivalStrip } from "@/components/festival-strip";
+import { RemindersCard } from "@/components/reminders-card";
 import { ImportCsv, Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, platformTone, statusTone, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow } from "@/components/cal-ui";
 import { useDashboard } from "@/lib/use-dashboard";
 import { downloadCsv, toCsv } from "@/lib/csv";
@@ -290,6 +291,7 @@ export default function PlanningCalendarPage() {
           />
         </div>
       )}
+      {canEdit && <RemindersCard />}
       <p className="mt-3 text-xs text-muted">
         Hover a row and press the bin to delete it. Removing a published post takes it out of every chart and total on the dashboard; Settings lists removed posts so they can be brought back.
       </p>
