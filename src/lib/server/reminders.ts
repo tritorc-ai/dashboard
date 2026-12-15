@@ -106,10 +106,10 @@ export interface DuePost {
 export async function postsOn(day: string): Promise<DuePost[]> {
   const rows = await readCal("plan");
   return rows
-    .filter((r) => String(r.date) === day && String(r.status) !== "Published" && (String(r.topic).trim() || (Array.isArray(r.platforms) ? r.platforms.length : r.platforms)))
+    .filter((r) => String(r.date) === day && String(r.status) !== "Published" && String(r.topic).trim())
     .map((r) => ({
       date: day,
-      topic: String(r.topic || "(no topic yet)"),
+      topic: String(r.topic).trim(),
       format: String(r.format || ""),
       platforms: Array.isArray(r.platforms) ? r.platforms.map(String) : r.platforms ? [String(r.platforms)] : [],
       status: String(r.status || ""),
