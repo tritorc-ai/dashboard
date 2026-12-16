@@ -26,8 +26,7 @@ Status: set up and tested on 16 Dec 2026 (see "What was installed").
 - Content Engine server (`marketing-crm`, `content.tritorc.com`, `/opt/content-engine`): `server.js` patched with
   `notifyCalendar` (script: `content-engine-patch.js`, original kept as `server.js.before-calendar-hook`) and
   `CALENDAR_HOOK_URL=https://social.tritorc.com/api/hooks/content-engine` added to `/opt/content-engine/.env`.
-  The deployed copy is a flat folder, not a git checkout, so the GitHub repo (`tritorc-ai/content-engine`) does not have
-  this change yet: run the patch script on the repo's `backend/server.js` too, or a later deploy from the repo will drop the hook.
+  The same change is in the GitHub repo (`tritorc-ai/content-engine`, commit 6a3f750 on main), so a deploy from the repo keeps it.
 
 ## Moving to another server
 
