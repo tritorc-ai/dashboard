@@ -9,7 +9,12 @@
  * Not in Brevo's public API, so not here: automations (workflows), forms, landing pages, web push, conversations.
  */
 const API = "https://api.brevo.com/v3";
+/** after this the copy counts as old: it is still returned at once, and a fresh one is fetched in the background */
 const TTL_MS = 10 * 60 * 1000;
+/** while someone has looked at Brevo data within this time, the copy is kept fresh in the background */
+const KEEP_WARM_MS = 2 * 60 * 60 * 1000;
+/** most Brevo calls in flight at once (Brevo answers 429 when pushed too hard) */
+const MAX_PARALLEL = 8;
 
 export interface BrevoCampaign {
   id: number;
@@ -85,14 +90,48 @@ export interface BrevoResult {
   configured: boolean;
   data?: BrevoLive;
   error?: string;
+  /** the copy is older than 10 minutes and a fresh one is being fetched; asking again shortly gets it */
+  stale?: boolean;
 }
 
-let cache: { at: number; data: BrevoLive } | null = null;
+/**
+ * One copy for the whole server. It lives on globalThis because the startup code (instrumentation) and the API route
+ * are bundled separately and would otherwise each get their own.
+ */
+interface State {
+  at: number;
+  data: BrevoLive | null;
+  running: Promise<BrevoResult> | null;
+  asked: number;
+  warm: boolean;
+}
+const g = globalThis as unknown as { __tritorcBrevo?: State };
+const state = (): State => (g.__tritorcBrevo ??= { at: 0, data: null, running: null, asked: 0, warm: false });
+
+let active = 0;
+const queue: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (active >= MAX_PARALLEL) await new Promise<void>((r) => queue.push(r));
+  active++;
+  try {
+    return await fn();
+  } finally {
+    active--;
+    queue.shift()?.();
+  }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function brevo<T>(path: string, key: string, params: Record<string, string> = {}): Promise<T> {
   const u = new URL(`${API}/${path}`);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  const res = await fetch(u, { cache: "no-store", headers: { "api-key": key, accept: "application/json" } });
+  let res: Response;
+  for (let attempt = 0; ; attempt++) {
+    res = await slot(() => fetch(u, { cache: "no-store", headers: { "api-key": key, accept: "application/json" }, signal: AbortSignal.timeout(60_000) }));
+    if (res.status !== 429 || attempt >= 3) break;
+    await wait(Math.min(10, Number(res.headers.get("retry-after")) || 1 + attempt) * 1000);
+  }
   if (!res.ok) {
     let detail = "";
     try {
@@ -105,12 +144,27 @@ async function brevo<T>(path: string, key: string, params: Record<string, string
   return (await res.json()) as T;
 }
 
-/** The pages of a Brevo list endpoint, up to `max` rows. `pageParam` is for endpoints that use page numbers instead of offsets. */
+/**
+ * The pages of a Brevo list endpoint, up to `max` rows. `pageParam` is for endpoints that use page numbers instead of
+ * offsets. When the first page says how many rows there are, the other pages are fetched side by side.
+ */
 async function paged<T>(path: string, key: string, field: string, params: Record<string, string>, max: number, limit = 100, pageParam = false): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i * limit < max; i++) {
-    const page = await brevo<Record<string, unknown>>(path, key, { ...params, limit: String(limit), ...(pageParam ? { page: String(i + 1) } : { offset: String(i * limit) }) });
-    const rows = (page[field] as T[] | undefined) ?? [];
+  const page = async (i: number) => {
+    const p = await brevo<Record<string, unknown>>(path, key, { ...params, limit: String(limit), ...(pageParam ? { page: String(i + 1) } : { offset: String(i * limit) }) });
+    return { rows: (p[field] as T[] | undefined) ?? [], count: typeof p.count === "number" ? p.count : null };
+  };
+  const first = await page(0);
+  const out = [...first.rows];
+  if (first.rows.length < limit) return out;
+  const pages = Math.ceil(Math.min(max, first.count ?? 0) / limit);
+  if (pages > 1) {
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, k) => page(k + 1)));
+    for (const r of rest) out.push(...r.rows);
+    return out;
+  }
+  // no total given: carry on one page at a time
+  for (let i = 1; i * limit < max; i++) {
+    const { rows } = await page(i);
     out.push(...rows);
     if (rows.length < limit) break;
   }
@@ -158,11 +212,52 @@ interface RawAttribute {
 
 const day = (s?: string) => (s ?? "").slice(0, 10);
 
+/**
+ * Brevo data for the pages. A full load takes several seconds, so nobody waits for it after the first one: the last copy
+ * is returned at once and, when it is older than 10 minutes, a fresh one is fetched in the background. Only `force`
+ * (the Refresh button) waits for new data.
+ */
 export async function loadBrevo(force = false): Promise<BrevoResult> {
   const key = process.env.BREVO_API_KEY?.trim();
   if (!key) return { configured: false };
-  if (!force && cache && Date.now() - cache.at < TTL_MS) return { configured: true, data: cache.data };
+  const s = state();
+  s.asked = Date.now();
+  if (force || !s.data) return refresh(s, key);
+  if (Date.now() - s.at < TTL_MS) return { configured: true, data: s.data };
+  void refresh(s, key);
+  return { configured: true, data: s.data, stale: true };
+}
 
+/** One load at a time: callers that arrive while it runs share it. A failed load keeps the previous copy. */
+function refresh(s: State, key: string): Promise<BrevoResult> {
+  s.running ??= fetchAll(key)
+    .then((r) => {
+      if (r.data) {
+        s.data = r.data;
+        s.at = Date.now();
+      }
+      return r;
+    })
+    .finally(() => {
+      s.running = null;
+    });
+  return s.running;
+}
+
+/** Called when the server starts: loads Brevo once, then keeps it fresh while people are using it. */
+export function warmBrevo() {
+  const s = state();
+  const key = process.env.BREVO_API_KEY?.trim();
+  if (!key || s.warm) return;
+  s.warm = true;
+  void refresh(s, key);
+  const timer = setInterval(() => {
+    if (Date.now() - s.asked < KEEP_WARM_MS && Date.now() - s.at > TTL_MS - 60_000) void refresh(s, key);
+  }, 60_000);
+  timer.unref?.();
+}
+
+async function fetchAll(key: string): Promise<BrevoResult> {
   const warnings: string[] = [];
   /** one section failing must not hide the rest */
   const safe = async <T,>(name: string, p: Promise<T>, fallback: T): Promise<T> => {
@@ -184,7 +279,8 @@ export async function loadBrevo(force = false): Promise<BrevoResult> {
     }>("account", key);
 
     const [rawCampaigns, rawLists, rawFolders, segs, contactPage, attrs, rawBlocked, rawCompanies, rawTemplates, senders, domains, summary, reports, events] = await Promise.all([
-      safe("Campaigns", paged<RawCampaign>("emailCampaigns", key, "campaigns", { statistics: "globalStats", sort: "desc" }, 5000), []),
+      // without the email HTML a page of 100 campaigns is about 0.5 MB instead of 2.5 MB
+      safe("Campaigns", paged<RawCampaign>("emailCampaigns", key, "campaigns", { statistics: "globalStats", sort: "desc", excludeHtmlContent: "true" }, 5000), []),
       safe("Lists", paged<{ id: number; name: string; folderId?: number; uniqueSubscribers?: number; totalSubscribers?: number; totalBlacklisted?: number }>("contacts/lists", key, "lists", {}, 1000, 50), []),
       safe("Folders", paged<{ id: number; name: string; uniqueSubscribers?: number; totalSubscribers?: number }>("contacts/folders", key, "folders", {}, 500, 50), []),
       safe("Segments", brevo<{ segments?: { id: number; segmentName: string; categoryName?: string; updatedAt?: string }[] }>("contacts/segments", key), {}),
@@ -314,7 +410,6 @@ export async function loadBrevo(force = false): Promise<BrevoResult> {
       },
       warnings,
     };
-    cache = { at: Date.now(), data };
     return { configured: true, data };
   } catch (e) {
     return { configured: true, error: e instanceof Error ? e.message : "Brevo request failed" };

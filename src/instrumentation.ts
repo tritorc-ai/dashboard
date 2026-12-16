@@ -4,5 +4,7 @@ export async function register() {
     warmDataset();
     const { startReminderScheduler } = await import("./lib/server/reminders");
     startReminderScheduler();
+    const { warmBrevo } = await import("./lib/server/brevo-api");
+    warmBrevo();
   }
 }

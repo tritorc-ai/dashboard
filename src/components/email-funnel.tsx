@@ -7,6 +7,7 @@ import { useCal, useMe } from "@/components/cal-ui";
 import { EMAIL_STAGES, EMAIL_STAGE_INFO, emailStats, guessStage, type EmailStage, type EmailStats } from "@/lib/email-funnel";
 import { fmtNum } from "@/lib/metrics";
 import type { BrevoCampaign, BrevoResult } from "@/lib/server/brevo-api";
+import { fetchBrevo, STALE_RETRY_MS } from "@/lib/brevo-client";
 
 const COLOR: Record<EmailStage, string> = { TOFU: "#1e2a3d", MOFU: "#3a4a63", BOFU: "#5b6b82" };
 const JOURNEY = ["#1e2a3d", "#2f3e55", "#3f5069", "#5b6b82"];
@@ -46,16 +47,24 @@ export function EmailFunnel({ from, to }: { from: string; to: string }) {
   const stages = useCal("emailstage");
   const { canEdit } = useMe();
 
+  // an old copy is shown at once while the server fetches a fresh one, which is picked up a few seconds later
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    fetch("/api/brevo", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j: BrevoResult) => alive && setRes(j))
-      .catch(() => alive && setRes({ configured: true, error: "Could not reach the dashboard server." }));
+    let t: ReturnType<typeof setTimeout> | undefined;
+    fetchBrevo()
+      .then((j) => {
+        if (!alive) return;
+        setRes(j);
+        if (j.stale && attempt < 3) t = setTimeout(() => setAttempt((a) => a + 1), STALE_RETRY_MS);
+      })
+      .catch(() => alive && !res && setRes({ configured: true, error: "Could not reach the dashboard server." }));
     return () => {
       alive = false;
+      clearTimeout(t);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
 
   const overrides = useMemo(() => new Map((stages.rows ?? []).map((r) => [r.id, String(r.stage) as EmailStage])), [stages.rows]);
   const stageOf = (c: BrevoCampaign): EmailStage => overrides.get(String(c.id)) ?? guessStage(c);

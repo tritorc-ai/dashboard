@@ -6,6 +6,7 @@ import { Button, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import type { BrevoCampaign, BrevoCampaignDetail, BrevoLive, BrevoResult } from "@/lib/server/brevo-api";
+import { fetchBrevo, STALE_RETRY_MS } from "@/lib/brevo-client";
 import { BrevoPlanSheet } from "./plan-sheet";
 
 type Cell = string | number;
@@ -190,20 +191,25 @@ export default function BrevoPage() {
   const [open, setOpen] = useState<number | null>(null);
   const [view, setView] = useState<"data" | "plan">("data");
 
-  const load = useCallback(async (refresh = false) => {
-    setBusy(true);
+  const load = useCallback(async (refresh = false, quiet = false) => {
+    if (!quiet) setBusy(true);
     try {
-      const r = await fetch(`/api/brevo${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
-      setRes((await r.json()) as BrevoResult);
+      setRes(await fetchBrevo(refresh));
     } catch {
-      setRes({ configured: true, error: "Could not reach the dashboard server." });
+      if (!quiet) setRes({ configured: true, error: "Could not reach the dashboard server." });
     } finally {
-      setBusy(false);
+      if (!quiet) setBusy(false);
     }
   }, []);
   useEffect(() => {
     void load();
   }, [load]);
+  // an old copy is shown at once while the server fetches a fresh one; pick that up quietly
+  useEffect(() => {
+    if (!res?.stale) return;
+    const t = setTimeout(() => void load(false, true), STALE_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [res, load]);
 
   const data = res?.data;
   const days = PERIODS.find((p) => p.id === period)?.days ?? 0;
