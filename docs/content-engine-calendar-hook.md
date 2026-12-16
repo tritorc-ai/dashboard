@@ -3,7 +3,7 @@
 When a post is approved in the Content Engine (Pipeline: Suggested → Approved) it is added to this dashboard's
 planning calendar automatically. Moving it on to Production or Published updates the same calendar row's status.
 
-Status: set up and tested on 16 Dec 2026 (see "What was installed").
+Status: set up on 16 Dec 2026 and tested end to end (a post approved with the Pipeline Next button appeared in the calendar) (see "What was installed").
 
 ## How it works
 
@@ -32,6 +32,8 @@ Status: set up and tested on 16 Dec 2026 (see "What was installed").
 
 - Dashboard: `sudo bash content-engine-server-setup.sh <public IP of the Content Engine server>`.
 - Content Engine: `node content-engine-patch.js /path/to/server.js`, set `CALENDAR_HOOK_URL` in its `.env`, restart.
+- When downloading these scripts on a server, use a commit link (`raw.githubusercontent.com/tritorc-ai/dashboard/<commit>/docs/...`),
+  not `main`: GitHub caches `main` links for a few minutes and can hand out an older version.
 
 ## If nothing appears in the calendar
 
