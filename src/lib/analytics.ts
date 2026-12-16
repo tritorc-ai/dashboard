@@ -157,7 +157,8 @@ export function buildHighlights(d: Derived, ds: Dataset): Highlight[] {
   if (byFormat[0])
     out.push({
       tone: "neutral",
-      title: `${byFormat[0].f} posts lead on engagement`,
+      // "Post" is the catch-all format, so "Post posts" would read oddly
+      title: byFormat[0].f === "Post" ? "Standard posts lead on engagement" : `${byFormat[0].f} posts lead on engagement`,
       detail: `${fmtPct(byFormat[0].er)} average across ${byFormat[0].n} posts in this period.`,
     });
 
