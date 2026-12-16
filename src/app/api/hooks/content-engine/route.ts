@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { connection } from "next/server";
 import { createCal, readCal, updateCal } from "@/lib/server/cal-store";
+import { logActivity } from "@/lib/server/activity";
 import { BASE_MEDIA, PLAN_STATUS } from "@/lib/cal";
 
 /**
@@ -62,6 +63,7 @@ export async function POST(request: Request) {
   const existing = plan.find((r) => r.source === source);
   if (!existing) {
     const row = await createCal("plan", { date, topic, format: "", platforms, status, docLink: "", refLink: "", source });
+    await logActivity({ kind: "plan", text: `Content Engine added “${topic.slice(0, 70)}” to the planning calendar`, href: "/calendar" });
     return Response.json({ ok: true, action: "created", rowId: row.id, date, platforms, status }, { status: 201 });
   }
   // an existing row only moves forward, so a date, topic or status changed by hand in the calendar is kept

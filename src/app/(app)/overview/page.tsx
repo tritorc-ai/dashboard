@@ -8,6 +8,7 @@ import { Donut, RangeFollowerPanels, RangeTrendChart, Sparkline } from "@/compon
 import { DateRangePicker } from "@/components/date-range";
 import { PageLoading } from "@/components/loading";
 import { AlertsCard } from "@/components/alerts-card";
+import { TodayStrip } from "@/components/today-strip";
 import { EngagementGuide } from "@/components/engagement-guide";
 import { usePostDrawer } from "@/components/post-drawer";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -132,6 +133,8 @@ export default function OverviewPage() {
       />
 
       <DateRangePicker />
+
+      <TodayStrip />
 
       <AlertsCard />
 

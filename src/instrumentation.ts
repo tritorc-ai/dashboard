@@ -6,5 +6,7 @@ export async function register() {
     startReminderScheduler();
     const { warmBrevo } = await import("./lib/server/brevo-api");
     warmBrevo();
+    const { startAutomations } = await import("./lib/server/automations");
+    startAutomations();
   }
 }

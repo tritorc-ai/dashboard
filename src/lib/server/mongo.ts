@@ -32,3 +32,10 @@ export async function writeState<T>(key: string, value: T): Promise<void> {
     .collection<{ _id: string; value: T; updatedAt: Date }>("app_state")
     .updateOne({ _id: key }, { $set: { value, updatedAt: new Date() } }, { upsert: true });
 }
+
+/** Adds items to a list in one step (two writers cannot overwrite each other), keeping the newest `max`. */
+export async function pushState<T>(key: string, items: T[], max: number): Promise<void> {
+  await (await getDb())
+    .collection<{ _id: string; value: T[]; updatedAt: Date }>("app_state")
+    .updateOne({ _id: key }, { $push: { value: { $each: items, $slice: -max } }, $set: { updatedAt: new Date() } } as never, { upsert: true });
+}

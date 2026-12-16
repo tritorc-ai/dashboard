@@ -1,6 +1,8 @@
 "use client";
 
-import { useCal } from "@/components/cal-ui";
+import { useCal, useMe } from "@/components/cal-ui";
+import { AutomationsCard } from "@/components/automations-card";
+import { TagRulesCard } from "@/components/tag-rules-card";
 import { useEffect, useState } from "react";
 import { CircleDot, FileUp, RefreshCw, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Empty, PageHeader, PlatformTag } from "@/components/ui";
@@ -26,6 +28,7 @@ const CONNECTIONS = [
 export default function SettingsPage() {
   const { ds, setTarget, hasLocalChanges, resetLocalChanges, reload, syncing, hiddenPosts, restorePost } = useData();
   const hiddenOther = useCal("hidden");
+  const { canEdit } = useMe();
   const [account, setAccount] = useState("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -344,6 +347,10 @@ export default function SettingsPage() {
             ))}
           </ul>
         </Card>
+
+        <TagRulesCard />
+
+        {canEdit && <AutomationsCard />}
 
         <Card className="lg:col-span-2">
           <CardHeader title="Removed items" />

@@ -3,6 +3,7 @@ import path from "node:path";
 import { mongoConfigured, readState, writeState } from "./mongo";
 import { readCal } from "./cal-store";
 import { EMAIL_RE, sendEmail } from "./mailer";
+import { logActivity } from "./activity";
 
 /**
  * Posting reminders: every morning (India time) the server emails the people listed in the dashboard a short list of
@@ -188,6 +189,7 @@ export async function runDueReminders(now = Date.now()): Promise<number> {
     }
     s.log.push({ key, sentAt: new Date(now).toISOString(), to: config.recipients.length, posts: posts.length });
     await write({ config, log: s.log.slice(-200) }); // saved straight away, so a restart cannot send it twice
+    await logActivity({ kind: "reminder", text: `Posting reminder emailed: ${posts.length} post${posts.length === 1 ? "" : "s"} planned for ${nice(day)}`, href: "/calendar" });
     sent++;
   }
   return sent;

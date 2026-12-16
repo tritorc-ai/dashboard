@@ -8,11 +8,10 @@ import { EmailReport } from "@/components/email-report";
 import { PrintReport } from "@/components/print-report";
 import { reportEmailHtml } from "@/lib/report-email";
 import { useDashboard } from "@/lib/use-dashboard";
-import { buildHighlights, buildKpis, fmtKpi, prevCovered, type Derived } from "@/lib/analytics";
+import { fmtKpi } from "@/lib/analytics";
 import { downloadCsv, toCsv } from "@/lib/csv";
-import { addDays, avg, engagementRate, engagements, fmtDate, fmtNum, fmtPct, startOfDay, sum, sumOrNull, ymd } from "@/lib/metrics";
-import { PLATFORMS } from "@/lib/types";
-import { inRange } from "@/lib/filters";
+import { engagementRate, fmtDate, fmtNum, fmtPct, startOfDay, ymd } from "@/lib/metrics";
+import { buildMonthReport, reportEmailInput } from "@/lib/report";
 
 export default function ReportsPage() {
   const { ds, d, filters } = useDashboard();
@@ -26,41 +25,8 @@ export default function ReportsPage() {
     });
   }, [d?.today]);
 
-  const report = useMemo(() => {
-    if (!ds || !d) return null;
-    const m = months[offset];
-    const from = m.start;
-    const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0));
-    const prevTo = addDays(from, -1);
-    const prevFrom = new Date(Date.UTC(prevTo.getUTCFullYear(), prevTo.getUTCMonth(), 1));
-    const current = d.matching.filter((p) => inRange(p, from, to));
-    const previous = d.matching.filter((p) => inRange(p, prevFrom, prevTo));
-    const days = Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
-    const fake: Derived = {
-      today: d.today,
-      range: { from, to, prevFrom, prevTo, days },
-      accountIds: d.accountIds,
-      matching: d.matching,
-      inPeriod: current,
-      prevPeriod: previous,
-      prevAvailable: prevCovered(ds, d.accountIds, prevFrom),
-      followerIndex: d.followerIndex,
-    };
-    const dm = (x: Date, o: Intl.DateTimeFormatOptions) => x.toLocaleDateString("en-IN", { timeZone: "UTC", ...o });
-    return {
-      label: m.label,
-      period: `${dm(from, { day: "numeric" })} – ${dm(to, { day: "numeric", month: "long", year: "numeric" })}`,
-      prevLabel: dm(prevFrom, { month: "long", year: "numeric" }),
-      inPeriod: current,
-      kpis: buildKpis(fake),
-      highlights: buildHighlights({ ...fake, today: to }, ds),
-      byPlatform: PLATFORMS.map((p) => {
-        const ps = current.filter((x) => x.platform === p);
-        return { p, posts: ps.length, impressions: sumOrNull(ps, (x) => x.impressions), eng: sum(ps, engagements), er: avg(ps, engagementRate), clicks: sumOrNull(ps, (x) => x.clicks), leads: sumOrNull(ps, (x) => x.leads) };
-      }).filter((r) => r.posts),
-      top: [...current].filter((p) => engagementRate(p) != null && (p.reach ?? p.impressions ?? 0) > 500).sort((a, b) => (engagementRate(b) ?? 0) - (engagementRate(a) ?? 0)).slice(0, 5),
-    };
-  }, [ds, d, months, offset]);
+  // the same calculation the server uses for the report it emails on the 1st (src/lib/report.ts)
+  const report = useMemo(() => (ds && d ? buildMonthReport(ds, d, months[offset].start) : null), [ds, d, months, offset]);
 
   // the PDF file name comes from the page title
   const reportLabel = report?.label;
@@ -124,19 +90,7 @@ export default function ReportsPage() {
               {report.inPeriod.length > 0 && (
                 <EmailReport
                   subject={`TRITORC social media report · ${report.label}`}
-                  html={() =>
-                    reportEmailHtml({
-                      label: report.label,
-                      kpis: report.kpis.map((k) => ({
-                        label: k.label,
-                        value: fmtKpi(k, k.value),
-                        change: k.prev && k.value != null ? ((k.value - k.prev) / Math.abs(k.prev)) * 100 : null,
-                      })),
-                      platforms: report.byPlatform.map((r) => ({ name: r.p, posts: String(r.posts), eng: fmtNum(r.eng), er: fmtPct(r.er), leads: fmtNum(r.leads) })),
-                      top: report.top.map((p) => ({ caption: p.caption, meta: `${p.platform} · ${fmtDate(p.publishedAt, { year: undefined })}`, er: fmtPct(engagementRate(p)) })),
-                      notes: report.highlights.map((h) => ({ title: h.title, detail: h.detail })),
-                    })
-                  }
+                  html={() => reportEmailHtml(reportEmailInput(report))}
                 />
               )}
               <Button variant="primary" onClick={() => window.print()}>

@@ -9,7 +9,8 @@ export interface CalRecord {
 /** Fields each list may hold; anything else sent by a client is dropped. */
 export const CAL_FIELDS: Record<CalKind, string[]> = {
   // "source" marks a plan row created from another calendar (e.g. "festival:<id>"), so it is not added twice
-  plan: ["date", "topic", "format", "platforms", "status", "docLink", "refLink", "source"],
+  // "postIds" are the live posts the server matched to the row when it marked it Published (src/lib/plan-match.ts)
+  plan: ["date", "topic", "format", "platforms", "status", "docLink", "refLink", "source", "postIds"],
   content: ["date", "type", "title", "owner", "status", "link", "notes"],
   // "postDate" is the day to post for a festival; when empty it is the festival date minus the chosen lead time
   festival: ["date", "name", "country", "kind", "note", "postDate"],

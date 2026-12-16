@@ -11,7 +11,8 @@ import { RemindersCard } from "@/components/reminders-card";
 import { ImportCsv, Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, platformTone, statusTone, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow } from "@/components/cal-ui";
 import { useDashboard } from "@/lib/use-dashboard";
 import { downloadCsv, toCsv } from "@/lib/csv";
-import { fmtNum, ymd } from "@/lib/metrics";
+import { engagements, fmtNum, sum, ymd } from "@/lib/metrics";
+import { dataThrough, matchPlans, type PlanMatch } from "@/lib/plan-match";
 import { BASE_MEDIA, META, PLAN_FORMATS, PLAN_STATUS } from "@/lib/cal";
 import { cn } from "@/lib/cn";
 
@@ -55,10 +56,15 @@ export default function PlanningCalendarPage() {
     })();
   }, [plan, planned, removePlanned]);
 
+  // planned rows linked to the post that went out (same platform, within a day): the row shows its numbers instead of a second "Live" row
+  const matches = useMemo(() => (ds && plan.rows ? matchPlans(plan.rows, ds.posts, dataThrough(ds, todayKey), todayKey) : new Map<string, PlanMatch>()), [ds, plan.rows, todayKey]);
+  const linked = useMemo(() => new Set([...matches.values()].flatMap((m) => m.posts.map((p) => p.id))), [matches]);
+
   const rows = useMemo<SheetRow[]>(() => {
     if (!d) return [];
     const out: (SheetRow & { date: string })[] = [];
     for (const p of d.matching) {
+      if (linked.has(p.id)) continue;
       const date = p.publishedAt.slice(0, 10);
       if (!date.startsWith(month)) continue;
       const platforms = [p.platform];
@@ -87,7 +93,26 @@ export default function PlanningCalendarPage() {
       if (date && !date.startsWith(month)) continue;
       const platforms = arr(r.platforms);
       if (!inTab(platforms, tab)) continue;
-      out.push({ id: r.id, date, values: { date, topic: String(r.topic ?? ""), format: String(r.format ?? ""), platforms, status: String(r.status ?? ""), engagements: "", docLink: String(r.docLink ?? ""), refLink: String(r.refLink ?? "") } });
+      const m = matches.get(r.id);
+      const posted = m?.posts ?? [];
+      out.push({
+        id: r.id,
+        date,
+        // planned but nothing went out on that platform within a day: the status shows red
+        tone: m?.missed ? "red" : undefined,
+        onOpen: posted.length ? () => drawer.open(posted[0].id) : undefined,
+        openKey: posted.length ? "topic" : undefined,
+        values: {
+          date,
+          topic: String(r.topic ?? ""),
+          format: String(r.format ?? ""),
+          platforms,
+          status: String(r.status ?? ""),
+          engagements: posted.length ? String(fmtNum(sum(posted, engagements))) : m?.missed ? "No post found" : "",
+          docLink: String(r.docLink ?? ""),
+          refLink: String(r.refLink ?? ""),
+        },
+      });
     }
     if (empty && tab === ALL) {
       const have = new Set(out.map((r) => r.date));
@@ -98,16 +123,16 @@ export default function PlanningCalendarPage() {
       }
     }
     return out.sort((a, b) => a.date.localeCompare(b.date) || (a.readOnly ? 1 : 0) - (b.readOnly ? 1 : 0));
-  }, [d, plan.rows, month, tab, empty, cursor, todayKey, drawer]);
+  }, [d, plan.rows, month, tab, empty, cursor, todayKey, drawer, matches, linked]);
 
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     const all: string[][] = [];
-    for (const p of d?.matching ?? []) if (p.publishedAt.startsWith(month)) all.push([p.platform]);
+    for (const p of d?.matching ?? []) if (p.publishedAt.startsWith(month) && !linked.has(p.id)) all.push([p.platform]);
     for (const r of plan.rows ?? []) if (!r.date || String(r.date).startsWith(month)) all.push(arr(r.platforms));
     for (const t of tabs) m.set(t, all.filter((p) => inTab(p, t)).length);
     return m;
-  }, [d, plan.rows, month, tabs]);
+  }, [d, plan.rows, month, tabs, linked]);
 
   if (!ds || !d) return <PageLoading />;
 
@@ -175,8 +200,8 @@ export default function PlanningCalendarPage() {
         id: r.id,
         date: String(r.values.date),
         label: (r.readOnly ? "✓ " : "") + label,
-        title: `${String(r.values.topic)} — ${platforms.join(", ")} (${String(r.values.status)})`,
-        tone: r.readOnly ? "green" : statusTone(String(r.values.status)) === "gray" ? platformTone(platforms[0] ?? "") : statusTone(String(r.values.status)),
+        title: `${String(r.values.topic)} — ${platforms.join(", ")} (${String(r.values.status)})${r.tone === "red" ? " · no post found" : ""}`,
+        tone: r.readOnly ? "green" : r.tone ? r.tone : statusTone(String(r.values.status)) === "gray" ? platformTone(platforms[0] ?? "") : statusTone(String(r.values.status)),
         onClick: r.onOpen ?? (() => setView("sheet")),
       };
     });

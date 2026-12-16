@@ -29,6 +29,7 @@ import {
 import { cn } from "@/lib/cn";
 import { Button, Select } from "@/components/ui";
 import { PostDrawerProvider } from "@/components/post-drawer";
+import { ActivityBell, UpdatedButton } from "@/components/header-live";
 import { useData } from "@/components/data-provider";
 import { sourceStatuses } from "@/lib/freshness";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -268,6 +269,8 @@ export function Shell({ children }: { children: ReactNode }) {
                 <Menu className="size-4" />
               </Button>
               <div className="min-w-0 flex-1">{!hideFilters && <FilterBar />}</div>
+              <UpdatedButton />
+              <ActivityBell />
               <Button variant="outline" size="sm" onClick={toggle} aria-label="Toggle dark mode" title="Toggle theme">
                 {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}<span className="hidden sm:inline">Theme</span>
               </Button>

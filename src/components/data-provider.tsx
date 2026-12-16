@@ -11,24 +11,16 @@ import {
   type ReactNode,
 } from "react";
 import { loadDataset } from "@/lib/data";
-import type { Campaign, Dataset, PlannedPost, PostEdit, WebRow } from "@/lib/types";
-import { isSocial } from "@/lib/web";
-import { resolveLinkPosts } from "@/lib/utm";
+import type { Dataset, PlannedPost, PostEdit, WebRow } from "@/lib/types";
+import { applyOverlay, EMPTY_OVERLAY, type Overlay, type TagRule } from "@/lib/overlay";
 
 /**
  * Holds the dataset plus the changes marketing makes in the UI (tags, leads,
- * notes, campaigns, targets, planned posts). For now those changes are kept in
+ * notes, campaigns, targets, planned posts, tag rules). For now those changes are kept in
  * this browser's localStorage; once the database is connected they are written
  * to it instead, so the whole team shares them.
  */
-interface Overlay {
-  edits: Record<string, PostEdit>;
-  planned: PlannedPost[];
-  campaigns: Campaign[];
-  targets: Record<string, number>;
-}
-
-const EMPTY: Overlay = { edits: {}, planned: [], campaigns: [], targets: {} };
+const EMPTY: Overlay = EMPTY_OVERLAY;
 const KEY = "tritorc_dashboard_overlay_v1";
 const WEB_KEY = "tritorc_dashboard_web_v1";
 
@@ -41,6 +33,9 @@ interface Ctx {
   updatePlanned: (id: string, patch: Partial<Omit<PlannedPost, "id">>) => void;
   addCampaign: (name: string, product: string) => string;
   setTarget: (id: string, monthly: number) => void;
+  /** Keyword rules that tag posts with a product and category (Settings > Auto-tag rules). */
+  tagRules: TagRule[];
+  setTagRules: (rules: TagRule[]) => void;
   resetLocalChanges: () => void;
   hasLocalChanges: boolean;
   /** Merge a GA4 CSV import: its dates replace existing rows for those dates. */
@@ -163,35 +158,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, [overlay, ready, putShared]);
 
-  const ds = useMemo<Dataset | null>(() => {
-    if (!base) return null;
-    const web = webOverride ?? base.web;
-    // sessions per post come from GA4: social rows whose utm_content is the post ID
-    // utm_content is either a post ID (old links) or a tagged link's id that has been attached to a post
-    const linkPost = resolveLinkPosts(base.utmLinks, base.posts);
-    const sessionsByPost = new Map<string, number>();
-    for (const r of web) {
-      if (!r.content || !isSocial(r)) continue;
-      const pid = linkPost.get(r.content) ?? r.content;
-      sessionsByPost.set(pid, (sessionsByPost.get(pid) ?? 0) + r.sessions);
-    }
-    const gone = new Set(hidden.map((h) => h.id));
-    const posts = base.posts.filter((p) => !gone.has(p.id)).map((p) => {
-      const e = overlay.edits[p.id];
-      const q = e ? { ...p, ...e } : p;
-      if (webOverride) return { ...q, sessions: sessionsByPost.get(q.id) ?? null };
-      return sessionsByPost.has(q.id) ? { ...q, sessions: sessionsByPost.get(q.id)! } : q;
-    });
-    return {
-      ...base,
-      web,
-      posts,
-      campaigns: [...base.campaigns, ...overlay.campaigns],
-      targets: base.targets.map((t) =>
-        overlay.targets[t.id] != null ? { ...t, monthly: overlay.targets[t.id] } : t,
-      ),
-    };
-  }, [base, overlay, webOverride, hidden]);
+  // removed posts left out, tag rules and hand edits applied (the server's emails use the same function)
+  const ds = useMemo<Dataset | null>(
+    () => (base ? applyOverlay(base, { overlay, hidden: new Set(hidden.map((h) => h.id)), web: webOverride }) : null),
+    [base, overlay, webOverride, hidden],
+  );
 
   const updatePost = useCallback((id: string, edit: PostEdit) => {
     setOverlay((o) => ({ ...o, edits: { ...o.edits, [id]: { ...o.edits[id], ...edit } } }));
@@ -217,6 +188,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const setTarget = useCallback((id: string, monthly: number) => {
     setOverlay((o) => ({ ...o, targets: { ...o.targets, [id]: monthly } }));
+  }, []);
+
+  const setTagRules = useCallback((rules: TagRule[]) => {
+    setOverlay((o) => ({ ...o, tagRules: rules }));
   }, []);
 
   const resetLocalChanges = useCallback(() => setOverlay(EMPTY), []);
@@ -252,7 +227,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     Object.keys(overlay.edits).length +
       overlay.planned.length +
       overlay.campaigns.length +
-      Object.keys(overlay.targets).length >
+      Object.keys(overlay.targets).length +
+      (overlay.tagRules?.length ?? 0) >
     0;
 
   const value: Ctx = {
@@ -264,6 +240,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     updatePlanned,
     addCampaign,
     setTarget,
+    tagRules: overlay.tagRules ?? [],
+    setTagRules,
     resetLocalChanges,
     hasLocalChanges,
     importWeb,

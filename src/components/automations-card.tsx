@@ -1,0 +1,289 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Eye, Send, Workflow, X } from "lucide-react";
+import { Button, Card, CardHeader } from "@/components/ui";
+import { COUNTRIES, DEFAULT_COUNTRIES } from "@/lib/cal";
+import { cn } from "@/lib/cn";
+
+type Kind = "monthly" | "weekly" | "alerts";
+interface Recipient {
+  id: string;
+  email: string;
+  monthly: boolean;
+  weekly: boolean;
+  alerts: boolean;
+}
+interface Config {
+  recipients: Recipient[];
+  autoPublish: boolean;
+  festivalIdeas: boolean;
+  festivalCountries: string[];
+}
+interface State {
+  config: Config;
+  recent: { key: string; at: string; what: string; to: number; test?: boolean; skipped?: string }[];
+  next: { monthly: string; weekly: string };
+  mailReady: boolean;
+}
+
+const EMAIL = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
+const KINDS: { k: Kind; label: string }[] = [
+  { k: "monthly", label: "Monthly report" },
+  { k: "weekly", label: "Weekly digest" },
+  { k: "alerts", label: "Alerts" },
+];
+const head = "mb-1 text-xs font-bold uppercase tracking-wide text-muted";
+
+/** Settings > Automations: who gets which email, and the two things the dashboard changes by itself. Administrators and editors only. */
+export function AutomationsCard() {
+  const [st, setSt] = useState<State | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [testKind, setTestKind] = useState<Kind>("weekly");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/automations", { cache: "no-store" })
+      .then(async (r) => {
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || "Could not load");
+        if (live) setSt(j);
+      })
+      .catch((e) => live && setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not load the automations" }));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function save(next: Config) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/automations", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Could not save");
+      setSt(j);
+      return true;
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not save" });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addEmails() {
+    if (!st) return;
+    const parts = draft.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (!parts.length) return;
+    const bad = parts.find((p) => !EMAIL.test(p));
+    if (bad) return setMsg({ ok: false, text: `“${bad}” is not a valid email address` });
+    const have = new Set(st.config.recipients.map((r) => r.email));
+    const add = [...new Set(parts)].filter((p) => !have.has(p)).map((email) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email, monthly: true, weekly: true, alerts: true }));
+    if (await save({ ...st.config, recipients: [...st.config.recipients, ...add] })) {
+      setDraft("");
+      setMsg({ ok: true, text: add.length ? `Added ${add.length} address${add.length === 1 ? "" : "es"}` : "Already on the list" });
+    }
+  }
+
+  async function test() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/automations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "test", kind: testKind }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Could not send the test email");
+      setSt(j);
+      setMsg({ ok: true, text: `Test email sent to ${j.to} address${j.to === 1 ? "" : "es"}` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not send the test email" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const c = st?.config;
+  const countries = c ? [...new Set([...DEFAULT_COUNTRIES, ...c.festivalCountries])] : [];
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader
+        title="Automations"
+        hint="Visible to administrators and editors only. Emails go only to the addresses below, each person choosing which ones; nothing is sent while the list is empty."
+        action={<Workflow className="size-4 text-muted" aria-hidden />}
+      />
+      {!st || !c ? (
+        <p className="text-sm text-muted">{msg ? "" : "Loading…"}</p>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="space-y-3">
+            <div>
+              <p className={head}>Who gets which email</p>
+              {c.recipients.length === 0 ? (
+                <p className="text-sm text-muted">No addresses yet. Add one below.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[13px]">
+                    <thead>
+                      <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-muted">
+                        <th className="py-1.5 font-semibold">Email</th>
+                        {KINDS.map((k) => (
+                          <th key={k.k} className="px-2 py-1.5 text-center font-semibold">
+                            {k.label}
+                          </th>
+                        ))}
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {c.recipients.map((r) => (
+                        <tr key={r.id} className="border-b border-line last:border-0">
+                          <td className="max-w-[14rem] truncate py-1.5 pr-2" title={r.email}>
+                            {r.email}
+                          </td>
+                          {KINDS.map((k) => (
+                            <td key={k.k} className="px-2 text-center">
+                              <input
+                                type="checkbox"
+                                aria-label={`${k.label} for ${r.email}`}
+                                checked={r[k.k]}
+                                disabled={busy}
+                                onChange={(e) => void save({ ...c, recipients: c.recipients.map((x) => (x.id === r.id ? { ...x, [k.k]: e.target.checked } : x)) })}
+                              />
+                            </td>
+                          ))}
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              aria-label={`Remove ${r.email}`}
+                              disabled={busy}
+                              onClick={() => void save({ ...c, recipients: c.recipients.filter((x) => x.id !== r.id) })}
+                              className="grid size-6 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-bad"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <form
+                className="mt-2 flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void addEmails();
+                }}
+              >
+                <input
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  type="text"
+                  inputMode="email"
+                  placeholder="name@tritorc.com (several can be separated by commas)"
+                  aria-label="Email address to add"
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-[13px] outline-none focus:border-brand"
+                />
+                <Button type="submit" size="sm" variant="primary" disabled={busy || !draft.trim()}>
+                  Add
+                </Button>
+              </form>
+            </div>
+            <div>
+              <p className={head}>When</p>
+              <ul className="space-y-1 text-[13px]">
+                <li>
+                  <b>Monthly report</b> · last month&apos;s report, on the 1st at 10 am India time <span className="text-muted">(next: {st.next.monthly})</span>
+                </li>
+                <li>
+                  <b>Weekly digest</b> · last week against the week before, this week&apos;s plan and festivals, on Mondays at 9 am <span className="text-muted">(next: {st.next.weekly})</span>
+                </li>
+                <li>
+                  <b>Alerts</b> · each new item on the Overview&apos;s “Needs attention” list, once, between 9 am and 7 pm
+                </li>
+              </ul>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                <span className="text-muted">Preview:</span>
+                {KINDS.map((k) => (
+                  <a key={k.k} href={`/api/automations/preview?kind=${k.k}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-brand hover:underline">
+                    <Eye className="size-3.5" /> {k.label}
+                  </a>
+                ))}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <select aria-label="Email to test" value={testKind} onChange={(e) => setTestKind(e.target.value as Kind)} className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
+                  {KINDS.map((k) => (
+                    <option key={k.k} value={k.k}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+                <Button size="sm" onClick={() => void test()} disabled={busy || !c.recipients.some((r) => r[testKind]) || !st.mailReady}>
+                  <Send className="size-4" /> Send a test now
+                </Button>
+                {!st.mailReady && <span className="text-xs text-bad">Brevo is not connected on this server (BREVO_API_KEY), so nothing can be sent.</span>}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <p className={head}>Planning calendar</p>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input type="checkbox" className="mt-0.5" checked={c.autoPublish} disabled={busy} onChange={(e) => void save({ ...c, autoPublish: e.target.checked })} />
+                <span>
+                  <b>Mark planned posts Published</b> when the post shows up in the live data (same platform, within a day of the planned date). Rows with nothing posted are marked red, “No post found”.
+                </span>
+              </label>
+              <label className="mt-2 flex items-start gap-2 text-[13px]">
+                <input type="checkbox" className="mt-0.5" checked={c.festivalIdeas} disabled={busy} onChange={(e) => void save({ ...c, festivalIdeas: e.target.checked })} />
+                <span>
+                  <b>Add festival ideas</b> two weeks ahead: an “Idea” row on the posting date of each public holiday and of the team&apos;s own dates. A row you delete is not added again.
+                </span>
+              </label>
+              <div className={cn("mt-2 flex flex-wrap gap-1.5 pl-6", !c.festivalIdeas && "opacity-50")}>
+                {countries.map((code) => {
+                  const on = c.festivalCountries.includes(code);
+                  return (
+                    <label key={code} className={cn("flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12.5px]", on ? "border-brand bg-brand-soft font-semibold text-brand" : "border-line text-muted")}>
+                      <input
+                        type="checkbox"
+                        className="sr-only"
+                        checked={on}
+                        disabled={busy || !c.festivalIdeas}
+                        onChange={(e) => void save({ ...c, festivalCountries: e.target.checked ? [...c.festivalCountries, code] : c.festivalCountries.filter((x) => x !== code) })}
+                      />
+                      {COUNTRIES[code] ?? code}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <p className={head}>Recently sent</p>
+              {st.recent.length === 0 ? (
+                <p className="text-sm text-muted">Nothing sent yet.</p>
+              ) : (
+                <ul className="space-y-1 text-[13px] text-muted">
+                  {st.recent.map((l) => (
+                    <li key={l.key + l.at}>
+                      {new Date(l.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} · {l.what}
+                      {l.skipped ? ` · not sent: ${l.skipped}` : ` · to ${l.to} address${l.to === 1 ? "" : "es"}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {msg && (
+        <p role="status" className={cn("mt-3 flex items-center gap-1.5 text-[13px] font-semibold", msg.ok ? "text-good" : "text-bad")}>
+          {msg.text}
+        </p>
+      )}
+    </Card>
+  );
+}
