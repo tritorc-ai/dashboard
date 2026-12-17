@@ -20,6 +20,12 @@ interface Config {
   festivalIdeas: boolean;
   festivalCountries: string[];
 }
+interface ReminderCfg {
+  enabled: boolean;
+  recipients: { id: string; email: string }[];
+  daysBefore: number[];
+  hour: number;
+}
 interface State {
   config: Config;
   recent: { key: string; at: string; what: string; to: number; test?: boolean; skipped?: string }[];
@@ -42,6 +48,8 @@ export function AutomationsCard() {
   const [busy, setBusy] = useState(false);
   const [testKind, setTestKind] = useState<Kind>("weekly");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // the addresses of the posting reminders (Planning calendar), which can be copied or moved into this list
+  const [rem, setRem] = useState<ReminderCfg | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -52,6 +60,17 @@ export function AutomationsCard() {
         if (live) setSt(j);
       })
       .catch((e) => live && setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not load the automations" }));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/reminders", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => live && j?.config && setRem(j.config))
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -86,6 +105,30 @@ export function AutomationsCard() {
       setDraft("");
       setMsg({ ok: true, text: add.length ? `Added ${add.length} address${add.length === 1 ? "" : "es"}` : "Already on the list" });
     }
+  }
+
+  /** Bring the posting-reminder addresses into this list; "move" also takes them off the reminder list. */
+  async function bring(mode: "copy" | "move") {
+    if (!st || !rem) return;
+    const have = new Set(st.config.recipients.map((r) => r.email.toLowerCase()));
+    const add = rem.recipients.filter((r) => !have.has(r.email.toLowerCase())).map((r) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email: r.email.toLowerCase(), monthly: true, weekly: true, alerts: true }));
+    if (mode === "move" && !confirm(`Move ${rem.recipients.length} address${rem.recipients.length === 1 ? "" : "es"} from the posting reminders to this list? They will stop getting posting reminders.`)) return;
+    if (add.length && !(await save({ ...st.config, recipients: [...st.config.recipients, ...add] }))) return;
+    if (mode === "move") {
+      setBusy(true);
+      try {
+        const r = await fetch("/api/reminders", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...rem, recipients: [] }) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || "Could not update the posting reminders");
+        setRem(j.config);
+      } catch (e) {
+        setMsg({ ok: false, text: `Added here, but the reminder list was not changed: ${e instanceof Error ? e.message : "error"}` });
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    setMsg({ ok: true, text: mode === "move" ? `Moved ${rem.recipients.length} address${rem.recipients.length === 1 ? "" : "es"} (${add.length} new here)` : `Copied: ${add.length} new address${add.length === 1 ? "" : "es"} added` });
   }
 
   async function test() {
@@ -191,6 +234,28 @@ export function AutomationsCard() {
                 </Button>
               </form>
             </div>
+            {rem && rem.recipients.length > 0 && (
+              <div className="rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
+                <p className={head}>Posting reminder addresses</p>
+                <p className="text-muted">
+                  {rem.recipients.length} address{rem.recipients.length === 1 ? "" : "es"} get the Planning calendar posting reminders: {rem.recipients.map((r) => r.email).join(", ")}.
+                  {(() => {
+                    const have = new Set(c.recipients.map((r) => r.email.toLowerCase()));
+                    const n = rem.recipients.filter((r) => !have.has(r.email.toLowerCase())).length;
+                    return n ? ` ${n} not on this list yet.` : " All are already on this list.";
+                  })()}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => void bring("copy")}>
+                    Copy to this list
+                  </Button>
+                  <Button size="sm" disabled={busy} onClick={() => void bring("move")}>
+                    Move to this list
+                  </Button>
+                </div>
+                <p className="mt-2 text-xs text-muted">Copy keeps them on both lists. Move also takes them off the posting reminders. They get all three emails here; untick any you don&apos;t want.</p>
+              </div>
+            )}
             <div>
               <p className={head}>When</p>
               <ul className="space-y-1 text-[13px]">
