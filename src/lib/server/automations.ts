@@ -18,6 +18,7 @@ import { logActivity, type ActivityEvent } from "./activity";
 import { teamDataset } from "./team-dataset";
 import { festivalFeed } from "./festival-feed";
 import { serverAlerts } from "./alerts";
+import { timingAlerts } from "./content-alerts";
 
 /**
  * The things the dashboard does by itself, checked every 10 minutes:
@@ -302,6 +303,7 @@ export async function weeklyMail(ds: Dataset, cfg: AutoConfig, now = Date.now())
     .filter((r) => matches.get(r.id)?.missed && text(r.date) >= lastFrom && text(r.date) <= lastTo)
     .map((r) => ({ day: dayText(text(r.date)), topic: clip(text(r.topic) || "Untitled post", 120), platforms: listOf(r.platforms).join(", ") }));
   const sources = new Set(plan.map((r) => text(r.source)));
+  const delayed = (await timingAlerts(ds, now).catch(() => [] as Alert[])).map((a) => ({ level: a.level, title: a.title, detail: a.detail, href: a.href ? `${baseUrl()}${a.href}` : "" }));
 
   const todo: DigestInput["todo"] = [];
   const li = through.LinkedIn;
@@ -323,6 +325,7 @@ export async function weeklyMail(ds: Dataset, cfg: AutoConfig, now = Date.now())
     quiet,
     planned,
     missed,
+    delayed,
     festivals: fest.map((f) => ({ day: dayText(f.date), name: `${f.name}${f.country ? ` (${f.country})` : ""}`, inPlan: sources.has(`festival:${f.id}`) })),
     todo,
     baseUrl: baseUrl(),
@@ -331,8 +334,8 @@ export async function weeklyMail(ds: Dataset, cfg: AutoConfig, now = Date.now())
 }
 
 async function currentAlerts(ds: Dataset, now: number): Promise<Alert[]> {
-  const remote = await serverAlerts().catch(() => [] as Alert[]);
-  return [...buildAlerts(ds, now), ...remote].sort((a, b) => (a.level === b.level ? 0 : a.level === "bad" ? -1 : 1));
+  const [remote, timing] = await Promise.all([serverAlerts().catch(() => [] as Alert[]), timingAlerts(ds, now).catch(() => [] as Alert[])]);
+  return [...buildAlerts(ds, now), ...remote, ...timing].sort((a, b) => (a.level === b.level ? 0 : a.level === "bad" ? -1 : 1));
 }
 function alertMail(list: Alert[], test = false): Pick<Mail, "subject" | "html"> {
   const first = list[0]?.title ?? "Nothing needs attention";

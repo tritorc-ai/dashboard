@@ -26,7 +26,7 @@ export const isCalKind = (k: string): k is CalKind => k in CAL_FIELDS;
 
 export const PLAN_STATUS = ["Idea", "Planned", "In design", "Scheduled", "Published"];
 export const PLAN_FORMATS = ["Static", "Static / Photos", "Carousel", "Video", "Reel", "Short", "Infographic", "Case study", "Comparison static", "Poll", "Text post", "Article"];
-export const CONTENT_TYPES = ["Blog", "Newsletter", "Case study", "Scientific paper"];
+export const CONTENT_TYPES = ["Blog", "Newsletter", "White paper", "Webinar", "Case study", "Scientific paper"];
 export const CONTENT_STATUS = ["Idea", "Drafting", "In review", "Scheduled", "Published"];
 /** Facebook and Instagram are planned together under one "Meta" sheet. */
 export const META = ["Instagram", "Facebook"];

@@ -5,10 +5,11 @@ import { Download, Plus } from "lucide-react";
 import { Button, PageHeader } from "@/components/ui";
 import { ImportCsv, Sheet, SheetTabs, MonthGrid, MonthNav, ViewToggle, frame, monthKey, useCal, useMe, useView, weekdayLong, type Column, type MonthItem, type SheetRow, type Tone } from "@/components/cal-ui";
 import { downloadCsv, toCsv } from "@/lib/csv";
+import { CadenceCard } from "@/components/cadence-card";
 import { CONTENT_STATUS, CONTENT_TYPES } from "@/lib/cal";
 
 const ALL = "All";
-const TYPE_TONE: Record<string, Tone> = { Blog: "blue", Newsletter: "orange", "Case study": "green", "Scientific paper": "violet" };
+const TYPE_TONE: Record<string, Tone> = { Blog: "blue", Newsletter: "orange", "White paper": "violet", Webinar: "red", "Case study": "green", "Scientific paper": "violet" };
 
 export default function ContentCalendarPage() {
   const today = useMemo(() => new Date(), []);
@@ -73,7 +74,7 @@ export default function ContentCalendarPage() {
     <>
       <PageHeader
         title="Content marketing calendar"
-        description="Blogs, newsletters, case studies and scientific papers: what is being written, who owns it and when it goes live. Shared with the whole team."
+        description="Blogs, newsletters, white papers, webinars and case studies: what is being written, who owns it and when it goes live. Shared with the whole team."
         actions={
           <>
             <MonthNav cursor={cursor} onChange={setCursor} today={today} />
@@ -112,6 +113,7 @@ export default function ContentCalendarPage() {
           {cal.err}
         </p>
       )}
+      <CadenceCard rows={cal.rows} />
       {view === "month" ? (
         <MonthGrid cursor={cursor} items={items} today={todayKey} onAdd={canEdit ? (date) => void add(date) : undefined} empty="No content planned this month. Hover a day and press + to add one." />
       ) : (

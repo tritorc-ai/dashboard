@@ -8,6 +8,8 @@ export interface DigestInput {
   quiet: string[];
   planned: { day: string; topic: string; platforms: string; status: string }[];
   missed: { day: string; topic: string; platforms: string }[];
+  /** everything on the dashboard's Needs attention list about timing: delayed posts and content behind its target */
+  delayed: { level: "bad" | "warn"; title: string; detail: string; href: string }[];
   festivals: { day: string; name: string; inPlan: boolean }[];
   todo: { text: string; href: string; cta: string }[];
   baseUrl: string;
@@ -61,6 +63,11 @@ export function digestEmailHtml(i: DigestInput): string {
   const missed = i.missed.length
     ? `${h("Planned last week, no post found")}<ul style="margin:0;padding-left:18px;font-size:13px">${i.missed.map((m) => `<li style="margin:0 0 4px">${esc(m.topic)} <span style="color:#6b7280">(${esc(m.platforms)}, ${esc(m.day)})</span></li>`).join("")}</ul>`
     : "";
+  const delayed = i.delayed.length
+    ? `${h("Delayed or behind schedule")}<table style="width:100%;border-collapse:collapse">${i.delayed
+        .map((d) => `<tr><td style="${cell}width:10px;vertical-align:top"><span style="display:inline-block;width:8px;height:8px;margin-top:5px;border-radius:50%;background:${d.level === "bad" ? "#b91c1c" : "#d97706"}"></span></td><td style="${cell}"><b>${esc(d.title)}</b><br><span style="color:#4b5563">${esc(d.detail)}</span>${safeUrl(d.href) ? ` ${link(d.href, "Open")}` : ""}</td></tr>`)
+        .join("")}</table>`
+    : "";
   const festivals = i.festivals.length
     ? `${h("Festivals in the next two weeks")}<ul style="margin:0;padding-left:18px;font-size:13px">${i.festivals
         .map((f) => `<li style="margin:0 0 4px">${esc(f.name)} · ${esc(f.day)} <span style="color:${f.inPlan ? "#15803d" : "#b45309"}">${f.inPlan ? "in the planning calendar" : "not planned yet"}</span></li>`)
@@ -69,7 +76,7 @@ export function digestEmailHtml(i: DigestInput): string {
   const todo = i.todo.length ? `${h("To do")}<ul style="margin:0;padding-left:18px;font-size:13px">${i.todo.map((t) => `<li style="margin:0 0 4px">${esc(t.text)} ${link(t.href, t.cta)}</li>`).join("")}</ul>` : "";
   const body = `${h("Last week")}<table style="width:100%;border-collapse:collapse">${stats}</table>
 ${platforms ? `<table style="width:100%;border-collapse:collapse;margin-top:10px"><tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="${cell}">Platform</td><td style="${cell}text-align:right">Posts</td><td style="${cell}text-align:right">Engagements</td></tr>${platforms}</table>` : ""}
-${best}${quiet}${h("Planned this week")}${planned}${missed}${festivals}${todo}`;
+${best}${quiet}${delayed}${h("Planned this week")}${planned}${missed}${festivals}${todo}`;
   return frame("TRITORC · Weekly digest", `${i.weekLabel} · change is versus the week before`, body, i.baseUrl, "Sent every Monday by the TRITORC social dashboard. Who gets it is set under Settings > Automations.");
 }
 
