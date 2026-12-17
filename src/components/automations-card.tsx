@@ -6,7 +6,7 @@ import { Button, Card, CardHeader } from "@/components/ui";
 import { COUNTRIES, DEFAULT_COUNTRIES } from "@/lib/cal";
 import { cn } from "@/lib/cn";
 
-type Kind = "monthly" | "weekly";
+type Kind = "monthly";
 interface Recipient {
   id: string;
   email: string;
@@ -36,7 +36,6 @@ interface State {
 const EMAIL = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
 const KINDS: { k: Kind; label: string }[] = [
   { k: "monthly", label: "Monthly report" },
-  { k: "weekly", label: "Weekly digest" },
 ];
 const head = "mb-1 text-xs font-bold uppercase tracking-wide text-muted";
 
@@ -45,7 +44,7 @@ export function AutomationsCard() {
   const [st, setSt] = useState<State | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [testKind, setTestKind] = useState<Kind>("weekly");
+  const [testKind, setTestKind] = useState<Kind>("monthly");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // the addresses of the posting reminders (Planning calendar), which can be copied or moved into this list
   const [rem, setRem] = useState<ReminderCfg | null>(null);
@@ -99,7 +98,7 @@ export function AutomationsCard() {
     const bad = parts.find((p) => !EMAIL.test(p));
     if (bad) return setMsg({ ok: false, text: `“${bad}” is not a valid email address` });
     const have = new Set(st.config.recipients.map((r) => r.email));
-    const add = [...new Set(parts)].filter((p) => !have.has(p)).map((email) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email, monthly: true, weekly: true, alerts: false }));
+    const add = [...new Set(parts)].filter((p) => !have.has(p)).map((email) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email, monthly: true, weekly: false, alerts: false }));
     if (await save({ ...st.config, recipients: [...st.config.recipients, ...add] })) {
       setDraft("");
       setMsg({ ok: true, text: add.length ? `Added ${add.length} address${add.length === 1 ? "" : "es"}` : "Already on the list" });
@@ -110,7 +109,7 @@ export function AutomationsCard() {
   async function bring(mode: "copy" | "move") {
     if (!st || !rem) return;
     const have = new Set(st.config.recipients.map((r) => r.email.toLowerCase()));
-    const add = rem.recipients.filter((r) => !have.has(r.email.toLowerCase())).map((r) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email: r.email.toLowerCase(), monthly: true, weekly: true, alerts: false }));
+    const add = rem.recipients.filter((r) => !have.has(r.email.toLowerCase())).map((r) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email: r.email.toLowerCase(), monthly: true, weekly: false, alerts: false }));
     if (mode === "move" && !confirm(`Move ${rem.recipients.length} address${rem.recipients.length === 1 ? "" : "es"} from the posting reminders to this list? They will stop getting posting reminders.`)) return;
     if (add.length && !(await save({ ...st.config, recipients: [...st.config.recipients, ...add] }))) return;
     if (mode === "move") {
@@ -252,7 +251,7 @@ export function AutomationsCard() {
                     Move to this list
                   </Button>
                 </div>
-                <p className="mt-2 text-xs text-muted">Copy keeps them on both lists. Move also takes them off the posting reminders. They get the monthly report and the weekly digest; untick any you don&apos;t want.</p>
+                <p className="mt-2 text-xs text-muted">Copy keeps them on both lists. Move also takes them off the posting reminders. They get the monthly report; untick it for anyone who should not.</p>
               </div>
             )}
             <div>
@@ -260,9 +259,6 @@ export function AutomationsCard() {
               <ul className="space-y-1 text-[13px]">
                 <li>
                   <b>Monthly report</b> · last month&apos;s report, on the 1st at 10 am India time <span className="text-muted">(next: {st.next.monthly})</span>
-                </li>
-                <li>
-                  <b>Weekly digest</b> · last week against the week before, this week&apos;s plan and festivals, on Mondays at 9 am <span className="text-muted">(next: {st.next.weekly})</span>
                 </li>
               </ul>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">

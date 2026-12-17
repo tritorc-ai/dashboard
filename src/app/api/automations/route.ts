@@ -10,7 +10,7 @@ import { automationState, saveAutomationConfig, sendTestMail, type AutoConfig, t
  * POST -> { action: "test", kind: "monthly" | "weekly" | "alerts" } sends that email now to the people who ticked it
  */
 const fail = (message: string, status = 400) => Response.json({ error: message }, { status });
-const KINDS: MailKind[] = ["monthly", "weekly"];
+const KINDS: MailKind[] = ["monthly"];
 
 export async function GET(request: Request) {
   await connection();

@@ -90,8 +90,8 @@ export function cleanConfig(input: Partial<AutoConfig> | undefined): AutoConfig 
       id: String(r?.id || "r" + Math.random().toString(36).slice(2, 8)).slice(0, 40),
       email,
       monthly: r?.monthly !== false,
-      weekly: r?.weekly !== false,
-      // alert emails are switched off: only the monthly report and the weekly digest are emailed (alerts stay on the dashboard)
+      // the weekly digest and alert emails are switched off: only the monthly report is emailed (alerts stay on the dashboard)
+      weekly: false,
       alerts: false,
     });
     if (recipients.length >= MAX_RECIPIENTS) break;
