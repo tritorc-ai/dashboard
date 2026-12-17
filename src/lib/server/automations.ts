@@ -91,7 +91,8 @@ export function cleanConfig(input: Partial<AutoConfig> | undefined): AutoConfig 
       email,
       monthly: r?.monthly !== false,
       weekly: r?.weekly !== false,
-      alerts: r?.alerts !== false,
+      // alert emails are switched off: only the monthly report and the weekly digest are emailed (alerts stay on the dashboard)
+      alerts: false,
     });
     if (recipients.length >= MAX_RECIPIENTS) break;
   }

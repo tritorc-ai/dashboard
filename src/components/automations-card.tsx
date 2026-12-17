@@ -6,7 +6,7 @@ import { Button, Card, CardHeader } from "@/components/ui";
 import { COUNTRIES, DEFAULT_COUNTRIES } from "@/lib/cal";
 import { cn } from "@/lib/cn";
 
-type Kind = "monthly" | "weekly" | "alerts";
+type Kind = "monthly" | "weekly";
 interface Recipient {
   id: string;
   email: string;
@@ -37,7 +37,6 @@ const EMAIL = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
 const KINDS: { k: Kind; label: string }[] = [
   { k: "monthly", label: "Monthly report" },
   { k: "weekly", label: "Weekly digest" },
-  { k: "alerts", label: "Alerts" },
 ];
 const head = "mb-1 text-xs font-bold uppercase tracking-wide text-muted";
 
@@ -100,7 +99,7 @@ export function AutomationsCard() {
     const bad = parts.find((p) => !EMAIL.test(p));
     if (bad) return setMsg({ ok: false, text: `“${bad}” is not a valid email address` });
     const have = new Set(st.config.recipients.map((r) => r.email));
-    const add = [...new Set(parts)].filter((p) => !have.has(p)).map((email) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email, monthly: true, weekly: true, alerts: true }));
+    const add = [...new Set(parts)].filter((p) => !have.has(p)).map((email) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email, monthly: true, weekly: true, alerts: false }));
     if (await save({ ...st.config, recipients: [...st.config.recipients, ...add] })) {
       setDraft("");
       setMsg({ ok: true, text: add.length ? `Added ${add.length} address${add.length === 1 ? "" : "es"}` : "Already on the list" });
@@ -111,7 +110,7 @@ export function AutomationsCard() {
   async function bring(mode: "copy" | "move") {
     if (!st || !rem) return;
     const have = new Set(st.config.recipients.map((r) => r.email.toLowerCase()));
-    const add = rem.recipients.filter((r) => !have.has(r.email.toLowerCase())).map((r) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email: r.email.toLowerCase(), monthly: true, weekly: true, alerts: true }));
+    const add = rem.recipients.filter((r) => !have.has(r.email.toLowerCase())).map((r) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email: r.email.toLowerCase(), monthly: true, weekly: true, alerts: false }));
     if (mode === "move" && !confirm(`Move ${rem.recipients.length} address${rem.recipients.length === 1 ? "" : "es"} from the posting reminders to this list? They will stop getting posting reminders.`)) return;
     if (add.length && !(await save({ ...st.config, recipients: [...st.config.recipients, ...add] }))) return;
     if (mode === "move") {
@@ -253,7 +252,7 @@ export function AutomationsCard() {
                     Move to this list
                   </Button>
                 </div>
-                <p className="mt-2 text-xs text-muted">Copy keeps them on both lists. Move also takes them off the posting reminders. They get all three emails here; untick any you don&apos;t want.</p>
+                <p className="mt-2 text-xs text-muted">Copy keeps them on both lists. Move also takes them off the posting reminders. They get the monthly report and the weekly digest; untick any you don&apos;t want.</p>
               </div>
             )}
             <div>
@@ -264,9 +263,6 @@ export function AutomationsCard() {
                 </li>
                 <li>
                   <b>Weekly digest</b> · last week against the week before, this week&apos;s plan and festivals, on Mondays at 9 am <span className="text-muted">(next: {st.next.weekly})</span>
-                </li>
-                <li>
-                  <b>Alerts</b> · each new item on the Overview&apos;s “Needs attention” list, once, between 9 am and 7 pm
                 </li>
               </ul>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
