@@ -10,8 +10,9 @@ import { fetchBrevo, STALE_RETRY_MS } from "@/lib/brevo-client";
 import { BrevoPlanSheet } from "./plan-sheet";
 import { AuthTab, ReadinessStatusLine, ReadinessTab, useReadiness } from "./readiness-ui";
 import { GateTab, SetupTab, WarmupTab } from "./readiness-more";
+import { CohortsTab, ContactsTab, type ContactsFocus } from "./contacts-ui";
 
-type View = "data" | "plan" | "ready" | "auth" | "warm" | "gate" | "setup";
+type View = "data" | "plan" | "ready" | "auth" | "warm" | "cohorts" | "contacts" | "gate" | "setup";
 /** the views that are about readiness, not about Brevo's own numbers */
 const VIEWS: readonly (readonly [View, string])[] = [
   ["data", "Live Brevo data"],
@@ -19,6 +20,8 @@ const VIEWS: readonly (readonly [View, string])[] = [
   ["ready", "Readiness"],
   ["auth", "Authentication"],
   ["warm", "Warm-up"],
+  ["cohorts", "Cohorts"],
+  ["contacts", "Contacts"],
   ["gate", "Launch gate"],
   ["setup", "Thresholds & setup"],
 ];
@@ -207,6 +210,8 @@ export default function BrevoPage() {
   const [open, setOpen] = useState<number | null>(null);
   const [view, setView] = useState<View>("data");
   const readiness = useReadiness();
+  // opening the Contacts tab from a cohort: which list or folder to start on (the key restarts the explorer)
+  const [focus, setFocus] = useState<{ f: ContactsFocus | null; n: number }>({ f: null, n: 0 });
 
   const load = useCallback(async (refresh = false, quiet = false) => {
     if (!quiet) setBusy(true);
@@ -330,11 +335,15 @@ export default function BrevoPage() {
           </button>
         ))}
       </div>
-      {(view === "data" || view === "plan") && (
+      {(view === "data" || view === "plan" || view === "cohorts" || view === "contacts") && (
         <p className="-mt-2 mb-3 max-w-3xl text-[13px] text-muted">
           {view === "plan"
             ? "Plan the team's email sends in a sheet: date, campaign, subject, audience, owner and status. Link a row to its Brevo campaign number to see how it did."
-            : "Everything Brevo shares with the dashboard, read live and shown as sheets: campaigns, contacts, lists, segments, templates, senders, transactional email and more. Click a heading to sort."}
+            : view === "cohorts"
+              ? "Brevo's folders and lists as cohorts: size, blocked share, bounces and unsubscribes of the mail each one got, and a verdict on whether to clean it before sending."
+              : view === "contacts"
+                ? "Browse the contact base a page at a time: filter by list, folder, blocked status, missing fields and date. Email addresses are masked unless you are an administrator or editor and choose to show them."
+                : "Everything Brevo shares with the dashboard, read live and shown as sheets: campaigns, contacts, lists, segments, templates, senders, transactional email and more. Click a heading to sort."}
         </p>
       )}
 
@@ -344,6 +353,15 @@ export default function BrevoPage() {
         <AuthTab api={readiness} />
       ) : view === "warm" ? (
         <WarmupTab api={readiness} />
+      ) : view === "cohorts" ? (
+        <CohortsTab
+          onOpen={(f) => {
+            setFocus((p) => ({ f, n: p.n + 1 }));
+            setView("contacts");
+          }}
+        />
+      ) : view === "contacts" ? (
+        <ContactsTab key={focus.n} focus={focus.f} />
       ) : view === "gate" ? (
         <GateTab api={readiness} />
       ) : view === "setup" ? (

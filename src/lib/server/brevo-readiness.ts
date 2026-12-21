@@ -762,7 +762,7 @@ function reasonLabel(msg: string): string {
   if (/admin/.test(m)) return "blocked by an administrator";
   return "other reason";
 }
-function dbHealth(data: BrevoLive): DbHealth {
+export function dbHealth(data: BrevoLive): DbHealth {
   const s = data.contacts.recent;
   const seen = new Set<string>();
   let dup = 0;

@@ -49,6 +49,8 @@ export interface BrevoList {
   id: number;
   name: string;
   folder: string;
+  /** the Brevo folder the list sits in (0 when unknown) */
+  folderId: number;
   contacts: number;
   unsubscribed: number;
 }
@@ -135,9 +137,13 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function brevo<T>(path: string, key: string, params: Record<string, string> = {}): Promise<T> {
+async function brevo<T>(path: string, key: string, params: Record<string, string | string[]> = {}): Promise<T> {
   const u = new URL(`${API}/${path}`);
-  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  // an array becomes a repeated parameter (listIds=1&listIds=2)
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v)) for (const x of v) u.searchParams.append(k, x);
+    else u.searchParams.set(k, v);
+  }
   let res: Response;
   for (let attempt = 0; ; attempt++) {
     res = await slot(() => fetch(u, { cache: "no-store", headers: { "api-key": key, accept: "application/json" }, signal: AbortSignal.timeout(60_000) }));
@@ -160,7 +166,7 @@ async function brevo<T>(path: string, key: string, params: Record<string, string
  * One read-only Brevo call for other server modules (the readiness checks). Throws "Brevo is not connected" without a key
  * and "Brevo API <status>: <message>" on an error answer; neither message ever contains the key.
  */
-export async function brevoRead<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+export async function brevoRead<T>(path: string, params: Record<string, string | string[]> = {}): Promise<T> {
   const key = process.env.BREVO_API_KEY?.trim();
   if (!key) throw new Error("Brevo is not connected");
   return brevo<T>(path, key, params);
@@ -229,9 +235,29 @@ interface RawContact {
   listIds?: number[];
   attributes?: Record<string, string | number | boolean>;
 }
-interface RawAttribute {
+export interface RawAttribute {
   name: string;
   enumeration?: { value: number; label: string }[];
+}
+
+/**
+ * Which contact attributes hold country, industry and company: found in the account's own attribute list (or named by
+ * BREVO_ATTR_COUNTRY / BREVO_ATTR_INDUSTRY / BREVO_ATTR_COMPANY), never assumed. Null when the account has none, or when
+ * the attribute list could not be read.
+ */
+export function detectContactFields(attributes: { name: string }[] | undefined): { country: string | null; industry: string | null; company: string | null } {
+  if (!attributes) return { country: null, industry: null, company: null };
+  const names = new Set(attributes.map((a) => a.name.toUpperCase()));
+  const detect = (envName: string, candidates: string[]): string | null => {
+    const set = process.env[envName]?.trim().toUpperCase();
+    if (set) return names.has(set) ? set : null;
+    return candidates.find((c) => names.has(c)) ?? null;
+  };
+  return {
+    country: detect("BREVO_ATTR_COUNTRY", ["COUNTRY", "COUNTRY_NAME"]),
+    industry: detect("BREVO_ATTR_INDUSTRY", ["SELECT_YOUR_INDUSTRY", "INDUSTRY", "VERTICAL", "SECTOR"]),
+    company: detect("BREVO_ATTR_COMPANY", ["COMPANY_NAME", "COMPANY", "ORGANIZATION", "ORGANISATION"]),
+  };
 }
 
 const day = (s?: string) => (s ?? "").slice(0, 10);
@@ -322,18 +348,7 @@ async function fetchAll(key: string): Promise<BrevoResult> {
     ]);
 
     // which attribute holds the country, industry and company: read from the account's attribute list, never assumed
-    const attrNames = new Set((attrs.attributes ?? []).map((a) => a.name.toUpperCase()));
-    const detect = (envName: string, candidates: string[]): string | null => {
-      if (!attrs.attributes) return null;
-      const set = process.env[envName]?.trim().toUpperCase();
-      if (set) return attrNames.has(set) ? set : null;
-      return candidates.find((c) => attrNames.has(c)) ?? null;
-    };
-    const fields = {
-      country: detect("BREVO_ATTR_COUNTRY", ["COUNTRY", "COUNTRY_NAME"]),
-      industry: detect("BREVO_ATTR_INDUSTRY", ["SELECT_YOUR_INDUSTRY", "INDUSTRY", "VERTICAL", "SECTOR"]),
-      company: detect("BREVO_ATTR_COMPANY", ["COMPANY_NAME", "COMPANY", "ORGANIZATION", "ORGANISATION"]),
-    };
+    const fields = detectContactFields(attrs.attributes);
     const folderName = new Map(rawFolders.map((f) => [f.id, f.name]));
     const listName = new Map(rawLists.map((l) => [l.id, l.name]));
     const enumLabel = (attr: string, v: unknown) => {
@@ -393,6 +408,7 @@ async function fetchAll(key: string): Promise<BrevoResult> {
         id: l.id,
         name: l.name,
         folder: folderName.get(l.folderId ?? -1) ?? "",
+        folderId: l.folderId ?? 0,
         contacts: l.uniqueSubscribers ?? l.totalSubscribers ?? 0,
         unsubscribed: l.totalBlacklisted ?? 0,
       })),
