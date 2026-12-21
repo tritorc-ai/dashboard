@@ -69,7 +69,7 @@ export function WarmupTab({ api }: { api: ReadinessApi }) {
   if (!r || !r.configured || r.error) return <NotConnected api={api} />;
   const w = r.warmup;
   const spike = r.settings.thresholds.spikePct;
-  const appr = r.checks.find((c) => c.id === "wu.appr");
+  const appr = r.checks.find((c) => c.id.startsWith("wu.appr"));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -77,7 +77,7 @@ export function WarmupTab({ api }: { api: ReadinessApi }) {
         <span className="text-[12px] text-muted">{r.domainNote}</span>
       </div>
       {!w ? (
-        <Empty>No campaign has been sent from {r.domain} yet, so there is no warm-up history. Start with the healthiest, most engaged contacts and a small volume.</Empty>
+        <Empty>{r.domain ? `No campaign has been sent from ${r.domain} yet` : "There is no sending domain to look at yet"}, so there is no warm-up history. Start with the healthiest, most engaged contacts and a small volume.</Empty>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4 shadow-[var(--shadow)]">
@@ -91,7 +91,7 @@ export function WarmupTab({ api }: { api: ReadinessApi }) {
               </p>
             </div>
             <div className="ml-auto max-w-sm text-[12.5px]">
-              <p className="font-semibold">Stage approval (a person decides, not the software)</p>
+              <p className="font-semibold">Stage {w.stage} approval for {w.domain} (a person decides, not the software)</p>
               {appr?.manualId && <ManualControl manualId={appr.manualId} status={appr.status} confirmedBy={appr.confirmedBy} confirmedAt={appr.confirmedAt} canEdit={r.canEdit} onDone={() => api.reload()} />}
             </div>
           </div>
@@ -259,14 +259,15 @@ export function GateTab({ api }: { api: ReadinessApi }) {
                   </Button>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
-                    <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for an override (kept in the log)" aria-label="Reason for an override" maxLength={500} className={cn(inputCls, "w-72 max-w-full")} />
-                    <Button disabled={busy || reason.trim().length < 10} onClick={() => void record("override")} title={reason.trim().length < 10 ? "Write the reason first (at least a short sentence)" : undefined}>
+                    <input value={reason} onChange={(e) => setReason(e.target.value)} disabled={!r.canAdmin} placeholder="Reason for an override (kept in the log)" aria-label="Reason for an override" maxLength={500} className={cn(inputCls, "w-72 max-w-full")} />
+                    <Button disabled={busy || !r.canAdmin || reason.trim().length < 10} onClick={() => void record("override")} title={r.canAdmin ? (reason.trim().length < 10 ? "Write the reason first (at least a short sentence)" : undefined) : "Only an administrator can override a blocked campaign"}>
                       Override and log
                     </Button>
+                    {!r.canAdmin && <p className="w-full text-[12px] text-muted">Only an administrator can override a blocked campaign.</p>}
                   </div>
                 )
               ) : (
-                <p className="text-[12.5px] text-muted">Only an administrator or editor can record a decision.</p>
+                <p className="text-[12.5px] text-muted">Only an administrator or editor can record a go-ahead, and only an administrator can override a blocked campaign.</p>
               )}
             </div>
           </Card>
@@ -310,12 +311,14 @@ export function GateTab({ api }: { api: ReadinessApi }) {
 
       {!!r.gateLog.length && (
         <div>
-          <h2 className="mb-2 text-[15px] font-bold">Launch decisions log</h2>
+          <h2 className="mb-2 text-[15px] font-bold">
+            Launch decisions log <span className="text-[12px] font-normal text-muted">{r.gateLog.length < r.gateLogTotal ? `newest ${r.gateLog.length} of ${r.gateLogTotal}` : r.gateLogTotal}</span>
+          </h2>
           <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-[var(--shadow)]">
             <table className="w-full min-w-[760px] border-collapse text-left text-[12.5px]">
               <thead className="bg-surface-2 text-[11px] uppercase tracking-wide text-muted">
                 <tr>
-                  {["When", "Campaign", "Gate said", "Decision", "By (role)", "Reason", "Rules"].map((h) => (
+                  {["When", "Campaign", "Gate said", "Decision", "By", "Reason", "Rules"].map((h) => (
                     <th key={h} className="px-3 py-2">
                       {h}
                     </th>
@@ -331,7 +334,7 @@ export function GateTab({ api }: { api: ReadinessApi }) {
                     <td className="px-3 py-2">{d.how === "override" ? <Badge tone="bad">Override</Badge> : <Badge tone="good">Go-ahead</Badge>}</td>
                     <td className="px-3 py-2">{d.by}</td>
                     <td className="max-w-[320px] px-3 py-2">{d.reason}</td>
-                    <td className="px-3 py-2 text-muted">{d.rule}</td>
+                    <td className="px-3 py-2 text-muted">{d.rule}{d.settingsVersion ? ` · thresholds v${d.settingsVersion}` : ""}</td>
                   </tr>
                 ))}
               </tbody>
@@ -357,7 +360,8 @@ function SetupForm({ api, r, msg, setMsg }: { api: ReadinessApi; r: ReadinessRep
   const [t, setT] = useState<Thresholds>(r.settings.thresholds);
   const [ramp, setRamp] = useState<RampStage[]>(r.settings.ramp);
   const [busy, setBusy] = useState(false);
-  const canEdit = r.canEdit;
+  // thresholds and the ramp plan decide what counts as a failure, so only an administrator changes them
+  const canEdit = r.canAdmin;
 
   const save = async (body: unknown, done: string) => {
     setBusy(true);
@@ -416,7 +420,7 @@ function SetupForm({ api, r, msg, setMsg }: { api: ReadinessApi; r: ReadinessRep
       </Card>
 
       {msg && <Notice tone={msg.ok ? "blue" : "red"}>{msg.text}</Notice>}
-      {!canEdit && <Notice tone="amber">Your account is view-only. Only an administrator or editor can change the thresholds and the ramp plan.</Notice>}
+      {!canEdit && <Notice tone="amber">{r.canEdit ? "Only an administrator can change the thresholds and the ramp plan. You can read them here." : "Your account is view-only. Only an administrator can change the thresholds and the ramp plan."}</Notice>}
 
       <Card>
         <CardHeader
@@ -484,6 +488,29 @@ function SetupForm({ api, r, msg, setMsg }: { api: ReadinessApi; r: ReadinessRep
           </Button>
         </div>
         <p className="mt-2 text-[11.5px] text-muted">Move up a stage only when bounces and complaints stay healthy and a person approves the stage (Warm-up tab).</p>
+      </Card>
+
+      <Card>
+        <CardHeader title="Changes to thresholds and the ramp plan" hint={`Who changed what and when, newest first (${r.settings.historyTotal} in all). Each launch decision records the version in force.`} />
+        {r.settings.history.length ? (
+          <ul className="divide-y divide-line text-[12.5px]">
+            {r.settings.history.map((h) => (
+              <li key={h.version + h.at} className="py-2">
+                <p className="font-semibold">
+                  Version {h.version} · {fmtTime(h.at)} · {h.by}
+                </p>
+                {h.changes.map((c) => (
+                  <p key={c.key} className="break-words text-muted">
+                    {c.key}: {c.from ? `${c.from} → ` : ""}
+                    {c.to}
+                  </p>
+                ))}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[12.5px] text-muted">No change yet: the playbook defaults are in force.</p>
+        )}
       </Card>
     </div>
   );

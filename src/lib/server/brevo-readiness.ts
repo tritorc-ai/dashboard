@@ -1,6 +1,6 @@
 import { brevoRead, loadBrevo, type BrevoCampaign, type BrevoLive, type BrevoResult } from "./brevo-api";
 import { checkDomainDns } from "./brevo-dns";
-import { addGateDecision, readReadiness, type ReadinessStore } from "./brevo-readiness-store";
+import { addGateDecision, readReadiness, type Actor, type ReadinessStore } from "./brevo-readiness-store";
 import { mongoConfigured } from "./mongo";
 import {
   MANUAL_CHECKS,
@@ -75,6 +75,28 @@ function ago(ms: number): string {
   return h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`;
 }
 
+/** Removes the Brevo key, and anything shaped like one, from a text that may be shown or returned. */
+const KEY_LIKE = /x(?:keysib|smtpsib)-[A-Za-z0-9_-]{6,}/gi;
+export function scrub(text: string): string {
+  let out = text;
+  const key = process.env.BREVO_API_KEY?.trim();
+  if (key) out = out.split(key).join("[key]");
+  return out.replace(KEY_LIKE, "[key]");
+}
+/** A webhook address without userinfo, query string or fragment: those can hold tokens. */
+function cleanUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    u.username = "";
+    u.password = "";
+    u.search = "";
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return raw.replace(/^(\w+:\/\/)[^/@]*@/, "$1").replace(/[?#].*$/, "").slice(0, 200);
+  }
+}
+
 // ---------- Brevo reads beyond the main copy: domain detail, webhooks, dedicated IPs ----------
 
 const HOUR = 60 * 60 * 1000;
@@ -123,7 +145,7 @@ async function domainDetail(domain: string, force: boolean): Promise<DomainDetai
     }
     d = { at: Date.now(), records, selectors };
   } catch (e) {
-    d = { at: Date.now(), records: [], selectors: [], error: e instanceof Error ? e.message : "Brevo request failed" };
+    d = { at: Date.now(), records: [], selectors: [], error: scrub(e instanceof Error ? e.message : "Brevo request failed") };
   }
   c.set(domain, d);
   return d;
@@ -144,7 +166,7 @@ async function webhookAudit(force: boolean): Promise<WebhookAudit> {
   const one = async (type: string): Promise<WebhookInfo[]> => {
     try {
       const j = await brevoRead<{ webhooks?: RawWebhook[] }>("webhooks", { type });
-      return (j.webhooks ?? []).map((w) => ({ id: w.id ?? 0, url: w.url ?? "", description: w.description ?? "", type: w.type ?? type, events: w.events ?? [], batched: !!w.batched, modifiedAt: (w.modifiedAt ?? "").slice(0, 10) }));
+      return (j.webhooks ?? []).map((w) => ({ id: w.id ?? 0, url: cleanUrl(w.url ?? ""), description: w.description ?? "", type: w.type ?? type, events: w.events ?? [], batched: !!w.batched, modifiedAt: (w.modifiedAt ?? "").slice(0, 10) }));
     } catch (e) {
       // Brevo answers 400 "Webhook record does not exist" when none is set up: that is an empty list, not a failure
       if (e instanceof Error && /does not exist/i.test(e.message)) return [];
@@ -156,7 +178,7 @@ async function webhookAudit(force: boolean): Promise<WebhookAudit> {
     const [marketing, transactional] = await Promise.all([one("marketing"), one("transactional")]);
     value = { state: "ok", marketing, transactional, checkedAt: new Date().toISOString() };
   } catch (e) {
-    value = { state: "error", error: e instanceof Error ? e.message : "Brevo request failed", marketing: [], transactional: [], checkedAt: new Date().toISOString() };
+    value = { state: "error", error: scrub(e instanceof Error ? e.message : "Brevo request failed"), marketing: [], transactional: [], checkedAt: new Date().toISOString() };
   }
   c.webhooks = { at: Date.now(), value };
   return value;
@@ -241,7 +263,7 @@ const rampIndex = (ramp: RampStage[], day: number) => {
   return i < 0 ? ramp.length - 1 : i;
 };
 
-function warmupOf(ctx: Ctx, domain: string): WarmupReport | null {
+function warmupOf(ctx: Ctx, domain: string, authIssues: string[]): WarmupReport | null {
   const { data, t, cfg, today } = ctx;
   const cs = data.campaigns.filter((c) => c.status === "sent" && c.date && domainOf(c.senderEmail) === domain);
   if (!cs.length) return null;
@@ -273,17 +295,21 @@ function warmupOf(ctx: Ctx, domain: string): WarmupReport | null {
   const l14 = done.slice(-14);
   const sent14 = l14.reduce((a, r) => a + r.sent, 0);
   const del14 = l14.reduce((a, r) => a + r.delivered, 0);
-  const hb14 = sent14 ? pct(l14.reduce((a, r) => a + r.hardBounces, 0), sent14) : null;
-  const cmp14 = del14 ? pct(l14.reduce((a, r) => a + r.complaints, 0), del14) : null;
+  // a rate over a handful of emails means nothing: below the minimum sample there is no rate, only a reason
+  const enough = sent14 >= t.minSample && sent14 > 0;
+  const hb14 = enough ? pct(l14.reduce((a, r) => a + r.hardBounces, 0), sent14) : null;
+  const cmp14 = enough && del14 ? pct(l14.reduce((a, r) => a + r.complaints, 0), del14) : null;
   const spikes = rows.slice(-30).filter((r) => r.sent > r.plan * (1 + t.spikePct / 100)).map((r) => ({ date: r.date, sent: r.sent, plan: r.plan }));
   const stage = rampIndex(ramp, day);
   const reasons: string[] = [];
-  if (hb14 == null) reasons.push("no sends in the last 14 days to judge");
+  if (!sent14) reasons.push("no sends in the last 14 days to judge");
+  else if (!enough) reasons.push(`only ${num(sent14)} emails in the last 14 days, fewer than the ${num(t.minSample)} needed to judge bounces`);
+  if (authIssues.length) reasons.push(`authentication is not fully passing (${list(authIssues)})`);
   if (hb14 != null && hb14 >= t.hardBounceWarn) reasons.push(`hard bounces ${fmtPct(hb14)} (keep under ${t.hardBounceWarn}%)`);
   if (cmp14 != null && cmp14 >= t.complaintWarn) reasons.push(`complaints ${fmtPct(cmp14, 3)} (keep under ${t.complaintWarn}%)`);
   if (spikes.length) reasons.push(`${plural(spikes.length, "day")} above plan in the last 30 days`);
   const nx = ramp[stage + 1];
-  const man = cfg.manual["wu.appr"];
+  const approval = manualState(ctx, `wu.appr:${domain}:${stage + 1}`);
   return {
     domain,
     firstSend: first,
@@ -296,14 +322,16 @@ function warmupOf(ctx: Ctx, domain: string): WarmupReport | null {
     avg7,
     baseline,
     changePct: baseline ? ((avg7 - baseline) / baseline) * 100 : null,
+    sent14,
     hardBounce14: hb14,
     complaint14: cmp14,
     spikes,
     healthy: !reasons.length,
     healthReasons: reasons,
+    authOk: !authIssues.length,
     next: nx ? { max: nx.max, fromDay: nx.from, daysToGo: Math.max(0, nx.from - day) } : null,
-    approvedBy: man?.by,
-    approvedAt: man?.at,
+    approvedBy: approval.status === "PASS" ? approval.rec?.by : undefined,
+    approvedAt: approval.status === "PASS" ? approval.rec?.at : undefined,
   };
 }
 
@@ -441,8 +469,16 @@ function dnsChecks(ctx: Ctx, domain: string): ReadinessCheck[] {
           head += "; a key shorter than 2048 bits (Google recommends 2048)";
         }
       } else {
-        status = "PASS";
-        head = `Found at ${list(found.map((s) => s.selector))} (Brevo's selector names could not be read, so common names were tried)`;
+        // Brevo's domain page could not be read, so only guessed names were tried: a key at brevo1 or brevo2 is Brevo's, a key at
+        // a generic name such as "mail" could belong to any sender
+        const specific = found.filter((s) => /^brevo\d*$/.test(s.selector));
+        if (specific.length) {
+          status = "PASS";
+          head = `Found at ${list(specific.map((s) => s.selector))} (Brevo's own selector names; its domain page could not be read, so these common names were tried)`;
+        } else {
+          status = "WARN";
+          head = `A key exists at ${list(found.map((s) => s.selector))}, a generic name that cannot be tied to Brevo, and Brevo's domain page could not be read to confirm the selectors`;
+        }
       }
       dnsAdd("dom.dkim", "DKIM key published", status, `${head}\n${dk.selectors.map(line).join("\n")}`, "Copy the DKIM records from the domain page in Brevo and publish them");
     }
@@ -587,25 +623,36 @@ function evaluateDomain(ctx: Ctx, domain: string): DomainEval {
   else {
     const db = dbHealth(data);
     const live = db.sampleSize - db.sampleBlocked;
-    const share = live ? (db.missingAny / live) * 100 : null;
-    add(
-      "db",
-      "db.miss",
-      "Country, industry and company recorded",
-      share == null ? "UNKNOWN" : share <= t.missingFieldWarnPct ? "PASS" : share <= t.missingFieldWarnPct * 2 ? "WARN" : "FAIL",
-      share == null ? "No contacts were read" : `${num(db.missingAny)} of ${num(live)} contacts (${fmtPct(share, 1)}) miss a field: ${num(db.missingCountry)} country, ${num(db.missingIndustry)} industry, ${num(db.missingCompany)} company. Based on Brevo's newest ${num(db.sampleSize)} of ${num(db.contactsTotal)} contacts.`,
-      "Brevo API",
-      "Marketing Ops",
-      "Fill the attributes, or keep these contacts out of campaigns",
-      { kind: "calculation" },
-    );
+    const checked = (["country", "industry", "company"] as const).filter((k) => db.fields[k]);
+    const skipped = (["country", "industry", "company"] as const).filter((k) => !db.fields[k]);
+    const sampleOnly = db.sampleSize < db.contactsTotal;
+    const share = live && checked.length ? (db.missingAny / live) * 100 : null;
+    const miss = { country: db.missingCountry, industry: db.missingIndustry, company: db.missingCompany };
+    let status: CheckStatus;
+    let evidence: string;
+    if (!checked.length) {
+      status = "UNKNOWN";
+      evidence = warn("Contact attributes")
+        ? `Could not read the account's contact attributes from Brevo (${warn("Contact attributes")}), so the fields cannot be located`
+        : "The account has no contact attribute for country, industry or company under a name this dashboard recognises (COUNTRY, SELECT_YOUR_INDUSTRY, COMPANY_NAME and common alternatives). Set BREVO_ATTR_COUNTRY, BREVO_ATTR_INDUSTRY and BREVO_ATTR_COMPANY if they are named differently.";
+    } else if (share == null) {
+      status = "UNKNOWN";
+      evidence = "No contacts were read";
+    } else {
+      const raw: CheckStatus = share <= t.missingFieldWarnPct ? "PASS" : share <= t.missingFieldWarnPct * 2 ? "WARN" : "FAIL";
+      // a sample cannot prove the whole database fails: the worst it can say is a warning
+      status = sampleOnly && raw === "FAIL" ? "WARN" : raw;
+      evidence = `Sample of ${num(db.sampleSize)} of ${num(db.contactsTotal)} contacts (Brevo's newest): ${num(db.missingAny)} of ${num(live)} (${fmtPct(share, 1)}) miss a field (${checked.map((k) => `${num(miss[k])} ${k} (${db.fields[k]})`).join(", ")})${skipped.length ? `. Not checked, no such attribute in the account: ${skipped.join(", ")}` : ""}${sampleOnly ? ". This is a sample, so it can warn but not fail the whole database" : ""}`;
+    }
+    add("db", "db.miss", "Country, industry and company recorded", status, evidence, "Brevo API", "Marketing Ops", "Fill the attributes, or keep these contacts out of campaigns", { kind: "calculation" });
     add("db", "db.dup", "No duplicate addresses", db.duplicates ? "WARN" : "PASS", db.duplicates ? `${plural(db.duplicates, "duplicate address", "duplicate addresses")} in the newest ${num(db.sampleSize)} contacts (compared in lower case, flagged, not deleted)` : `None among the newest ${num(db.sampleSize)} contacts (Brevo keeps one record per address)`, "Brevo API", "Marketing Ops", "Merge the duplicates in Brevo", { required: false, kind: "calculation" });
   }
   add("db", "db.cold", "Cold contacts under 40%", "UNKNOWN", "Needs each contact's last click or reply. Brevo's contact list does not include it; it needs per-contact events from webhooks.", "Brevo webhooks", "Marketing Ops", "Receive Brevo's marketing events to build engagement history", { required: false, at: null });
   manual("db", "db.legal", MANUAL_CHECKS["db.legal"].label, MANUAL_CHECKS["db.legal"].owner, MANUAL_CHECKS["db.legal"].remediation);
 
   // -- WARM-UP
-  const wu = warmupOf(ctx, domain);
+  const authIssues = out.filter((k) => k.stage === "dom" && k.required && k.status !== "PASS" && k.status !== "NA").map((k) => k.label);
+  const wu = warmupOf(ctx, domain, authIssues);
   const campaignsFail = warn("Campaigns");
   if (campaignsFail) {
     unknownFor("Campaigns", "wu", "wu.history", "Warm-up history", "Marketing Ops", "Check the Brevo API key permissions");
@@ -614,12 +661,20 @@ function evaluateDomain(ctx: Ctx, domain: string): DomainEval {
   } else {
     const l = wu.lastDay;
     const r = l ? l.sent / l.plan : 0;
-    add("wu", "wu.plan", "Last sending day stayed within the ramp plan", !l ? "UNKNOWN" : r <= 1 ? "PASS" : r <= 1.2 ? "WARN" : "FAIL", l ? `${dmy(l.date)} (${l.date === ctx.today ? "today, so far" : `${plural(diffDays(l.date, ctx.today), "day")} ago`}): ${num(l.sent)} sent, plan ${num(l.plan)} (stage ${wu.stage} of ${wu.stageCount}, day ${num(wu.day)})` : "No sends", "Brevo API", "Marketing Ops", "Split large sends across days", { kind: "calculation" });
+    const lastAge = l ? diffDays(l.date, ctx.today) : null;
+    // the plan is about recent sending: a last sending day over 30 days ago says nothing about it
+    const dormant = lastAge == null || lastAge > 30;
+    add("wu", "wu.plan", "Last sending day stayed within the ramp plan", !l ? "UNKNOWN" : dormant ? "NA" : r <= 1 ? "PASS" : r <= 1.2 ? "WARN" : "FAIL", l ? (dormant ? `The last sending day was ${dmy(l.date)}, ${plural(lastAge ?? 0, "day")} ago: no recent sends to compare with the plan` : `${dmy(l.date)} (${l.date === ctx.today ? "today, so far" : `${plural(lastAge ?? 0, "day")} ago`}): ${num(l.sent)} sent, plan ${num(l.plan)} (stage ${wu.stage} of ${wu.stageCount}, day ${num(wu.day)})`) : "No sends", "Brevo API", "Marketing Ops", "Split large sends across days", { kind: "calculation" });
     add("wu", "wu.spike", "No volume spike in the last 30 days", wu.spikes.length ? "WARN" : "PASS", wu.spikes.length ? wu.spikes.map((z) => `${dmy(z.date)}: ${num(z.sent)} sent vs plan ${num(z.plan)}`).join("\n") : `Every day stayed within ${t.spikePct}% above the plan`, "Brevo API", "Marketing Ops", "Keep daily volume steady; avoid one-day blasts", { required: false, kind: "calculation" });
     const hb = wu.hardBounce14;
     const cm = wu.complaint14;
-    add("wu", "wu.health", "Bounces and complaints healthy (last 14 days)", hb == null ? "UNKNOWN" : hb >= t.hardBounceCritical || (cm ?? 0) >= t.complaintCritical ? "FAIL" : hb >= t.hardBounceWarn || (cm ?? 0) >= t.complaintWarn ? "WARN" : "PASS", hb == null ? "No sends in the last 14 days to judge" : `Hard bounces ${fmtPct(hb)} · complaints ${fmtPct(cm, 3)} (TRITORC internal formula)`, "Brevo API", "Marketing Ops", "Hold volume and clean the lists that bounce", { kind: "calculation" });
-    manual("wu", "wu.appr", MANUAL_CHECKS["wu.appr"].label, MANUAL_CHECKS["wu.appr"].owner, MANUAL_CHECKS["wu.appr"].remediation);
+    const wuHealth: [CheckStatus, string] = !wu.sent14
+      ? ["NA", "No emails were sent in the last 14 days, so there is nothing to judge"]
+      : hb == null
+        ? ["UNKNOWN", `Only ${num(wu.sent14)} emails in the last 14 days, fewer than the ${num(t.minSample)} needed to judge a rate`]
+        : [hb >= t.hardBounceCritical || (cm ?? 0) >= t.complaintCritical ? "FAIL" : hb >= t.hardBounceWarn || (cm ?? 0) >= t.complaintWarn ? "WARN" : "PASS", `Hard bounces ${fmtPct(hb)} · complaints ${fmtPct(cm, 3)} on ${num(wu.sent14)} emails sent (TRITORC internal formula)`];
+    add("wu", "wu.health", "Bounces and complaints healthy (last 14 days)", wuHealth[0], wuHealth[1], "Brevo API", "Marketing Ops", "Hold volume and clean the lists that bounce", { kind: "calculation" });
+    manual("wu", `wu.appr:${domain}:${wu.stage}`, `Warm-up stage ${wu.stage} of ${wu.stageCount} approved for ${domain}`, MANUAL_CHECKS["wu.appr"].owner, MANUAL_CHECKS["wu.appr"].remediation);
   }
 
   // -- CAMPAIGN
@@ -637,7 +692,7 @@ function evaluateDomain(ctx: Ctx, domain: string): DomainEval {
   const tiny = domain30.sent < t.minSample;
   const dlv = (id: string, label: string, status: () => CheckStatus, evidence: () => string, fix: string) => {
     if (campaignsFail) return unknownFor("Campaigns", "dlv", id, label, "Marketing Ops", fix);
-    if (noSends) return add("dlv", id, label, "UNKNOWN", `No campaign was sent from ${domain} in the last 30 days`, "Brevo API", "Marketing Ops", fix, { kind: "calculation" });
+    if (noSends) return add("dlv", id, label, "NA", `No campaign was sent from ${domain} in the last 30 days, so there is nothing to measure`, "Brevo API", "Marketing Ops", fix, { kind: "calculation" });
     if (tiny) return add("dlv", id, label, "UNKNOWN", `Only ${num(domain30.sent)} emails sent in 30 days, fewer than the ${num(t.minSample)} needed to judge a rate. ${evidence()}`, "Brevo API", "Marketing Ops", fix, { kind: "calculation" });
     return add("dlv", id, label, status(), evidence(), "Brevo API", "Marketing Ops", fix, { kind: "calculation" });
   };
@@ -650,14 +705,14 @@ function evaluateDomain(ctx: Ctx, domain: string): DomainEval {
     const label = "No single campaign over a pause threshold";
     const fix = "A healthy total can hide one bad list: clean or pause those lists";
     if (campaignsFail) unknownFor("Campaigns", "dlv", id, label, "Marketing Ops", fix, { required: false });
-    else if (noSends) add("dlv", id, label, "UNKNOWN", `No campaign was sent from ${domain} in the last 30 days`, "Brevo API", "Marketing Ops", fix, { required: false, kind: "calculation" });
+    else if (noSends) add("dlv", id, label, "NA", `No campaign was sent from ${domain} in the last 30 days, so there is nothing to measure`, "Brevo API", "Marketing Ops", fix, { required: false, kind: "calculation" });
     else add("dlv", id, label, bad.length ? "WARN" : "PASS", bad.length ? `${list(bad.map((w) => `${w.name}: hard bounces ${fmtPct(w.hardBounceRate)}, complaints ${fmtPct(w.complaintRate, 3)}, unsubscribes ${fmtPct(w.unsubscribeRate)}`), 3)}` : `None of ${num(r30.length)} campaigns (those under ${num(t.minSample)} sent are not judged one by one)`, "Brevo API", "Marketing Ops", fix, { required: false, kind: "calculation" });
   }
 
   // -- REPUTATION
   add("rep", "rep.gpt", "Gmail domain reputation", "UNKNOWN", "No Postmaster data. Google Postmaster Tools is not connected to this dashboard, or the volume is too low for it to report.", "Google Postmaster", "Marketing Ops + IT", "Connect the Google Postmaster Tools API; hold volume increases while reputation is below High", { required: false, at: null });
   add("rep", "rep.spam", "Gmail spam rate under 0.10%", "UNKNOWN", "No Postmaster data (Google's own formula, which is not the same as Brevo complaints).", "Google Postmaster", "Marketing Ops", "Connect the Google Postmaster Tools API", { required: false, at: null });
-  manual("rep", "rep.bl", MANUAL_CHECKS["rep.bl"].label, MANUAL_CHECKS["rep.bl"].owner, MANUAL_CHECKS["rep.bl"].remediation);
+  manual("rep", `rep.bl:${domain}`, `${MANUAL_CHECKS["rep.bl"].label} (${domain})`, MANUAL_CHECKS["rep.bl"].owner, MANUAL_CHECKS["rep.bl"].remediation);
   manual("rep", "rep.seed", MANUAL_CHECKS["rep.seed"].label, MANUAL_CHECKS["rep.seed"].owner, MANUAL_CHECKS["rep.seed"].remediation);
 
   const order = Object.fromEntries(STAGES.map((s, i) => [s.id, i]));
@@ -718,16 +773,18 @@ function dbHealth(data: BrevoLive): DbHealth {
     seen.add(e);
   }
   const live = s.filter((c) => !c.blocked);
+  const fields = data.contacts.fields ?? { country: null, industry: null, company: null };
   const by = new Map<string, number>();
   for (const b of data.blocked) by.set(reasonLabel(b.reason), (by.get(reasonLabel(b.reason)) ?? 0) + 1);
   return {
     contactsTotal: data.contacts.total,
     sampleSize: s.length,
     sampleBlocked: s.length - live.length,
-    missingCountry: live.filter((c) => !c.country).length,
-    missingIndustry: live.filter((c) => !c.industry).length,
-    missingCompany: live.filter((c) => !c.company).length,
-    missingAny: live.filter((c) => !c.country || !c.industry || !c.company).length,
+    fields,
+    missingCountry: fields.country ? live.filter((c) => !c.country).length : 0,
+    missingIndustry: fields.industry ? live.filter((c) => !c.industry).length : 0,
+    missingCompany: fields.company ? live.filter((c) => !c.company).length : 0,
+    missingAny: live.filter((c) => (fields.country && !c.country) || (fields.industry && !c.industry) || (fields.company && !c.company)).length,
     duplicates: dup,
     blockedTotal: data.blockedTotal,
     blockedByReason: [...by].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
@@ -845,8 +902,9 @@ async function prepare(opts: ReadinessOptions): Promise<{ ctx: Ctx; domain: stri
   const [cfg, brevo] = await Promise.all([readReadiness(), brevoCopy(force)]);
   const empty = (extra: Partial<ReadinessReport>): { stop: ReadinessReport } => ({ stop: emptyReport(cfg, opts, extra) });
   if (!brevo.configured) return empty({ configured: false });
-  if (!brevo.data) return empty({ configured: true, error: brevo.error ?? "Brevo could not be read" });
-  const data = brevo.data;
+  if (!brevo.data) return empty({ configured: true, error: scrub(brevo.error ?? "Brevo could not be read") });
+  // error texts from Brevo are scrubbed once here, so no later use can leak a key
+  const data: BrevoLive = { ...brevo.data, warnings: brevo.data.warnings.map(scrub) };
   const now = new Date();
   const warnings = data.warnings;
   const sectionError = (name: string) => {
@@ -911,6 +969,9 @@ async function prepare(opts: ReadinessOptions): Promise<{ ctx: Ctx; domain: stri
   return { ctx, domain, domainNote, ips };
 }
 
+const isAdminRole = (role: string) => role === "admin" || role === "local";
+const settingsOf = (cfg: ReadinessStore): ReadinessReport["settings"] => ({ thresholds: cfg.thresholds, ramp: cfg.ramp, version: cfg.settingsVersion, updatedBy: cfg.settingsBy, updatedAt: cfg.settingsAt, history: cfg.settingsHistory.slice(0, 20), historyTotal: cfg.settingsHistory.length });
+
 function emptyReport(cfg: ReadinessStore, opts: ReadinessOptions, extra: Partial<ReadinessReport>): ReadinessReport {
   const zero: RateSet = { campaigns: 0, sent: 0, delivered: 0, hardBounces: 0, softBounces: 0, complaints: 0, unsubscribes: 0, uniqueClicks: 0, deliveryRate: null, hardBounceRate: null, softBounceRate: null, complaintRate: null, unsubscribeRate: null, uniqueClickRate: null };
   return {
@@ -918,6 +979,7 @@ function emptyReport(cfg: ReadinessStore, opts: ReadinessOptions, extra: Partial
     generatedAt: new Date().toISOString(),
     ruleVersion: RULE_VERSION,
     canEdit: opts.role !== "viewer",
+    canAdmin: isAdminRole(opts.role),
     role: opts.role,
     brevoSyncedAt: null,
     brevoStale: false,
@@ -931,14 +993,15 @@ function emptyReport(cfg: ReadinessStore, opts: ReadinessOptions, extra: Partial
     stages: [],
     blockers: [],
     checks: [],
-    metrics: { domain30: zero, account30: zero, worst: [], database: { contactsTotal: 0, sampleSize: 0, sampleBlocked: 0, missingCountry: 0, missingIndustry: 0, missingCompany: 0, missingAny: 0, duplicates: 0, blockedTotal: 0, blockedByReason: [], lists: 0 }, lastSentCampaign: null },
+    metrics: { domain30: zero, account30: zero, worst: [], database: { contactsTotal: 0, sampleSize: 0, sampleBlocked: 0, fields: { country: null, industry: null, company: null }, missingCountry: 0, missingIndustry: 0, missingCompany: 0, missingAny: 0, duplicates: 0, blockedTotal: 0, blockedByReason: [], lists: 0 }, lastSentCampaign: null },
     warmup: null,
     webhooks: null,
     dedicatedIps: null,
     sources: sourcesOf(null, null, cfg, null, extra.configured !== false, extra.error),
-    settings: { thresholds: cfg.thresholds, ramp: cfg.ramp, version: cfg.settingsVersion, updatedBy: cfg.settingsBy, updatedAt: cfg.settingsAt },
+    settings: settingsOf(cfg),
     gates: [],
-    gateLog: cfg.gateLog,
+    gateLog: cfg.gateLog.slice(0, 50),
+    gateLogTotal: cfg.gateLog.length,
     ...extra,
   };
 }
@@ -1009,18 +1072,46 @@ function summarise(checks: ReadinessCheck[]): { stages: StageSummary[]; blockers
     .map((c) => ({ id: c.id, stage: c.stage, label: c.label, status: c.status as "FAIL" | "UNKNOWN", evidence: c.evidence, owner: c.owner, remediation: c.remediation }));
   const n = (s: CheckStatus) => checks.filter((c) => c.status === s).length;
   const counts = { pass: n("PASS"), warn: n("WARN"), fail: n("FAIL"), unknown: n("UNKNOWN"), na: n("NA"), blockers: blockers.length, blockersFail: blockers.filter((b) => b.status === "FAIL").length, blockersUnknown: blockers.filter((b) => b.status === "UNKNOWN").length };
-  const verdict: Verdict = blockers.length ? "NOT_READY" : counts.warn ? "READY_WITH_WARNINGS" : "READY";
+  // with nothing to evaluate (no sending domain, every section failed) the answer is never "ready"
+  const applicable = checks.some((c) => c.status !== "NA");
+  const verdict: Verdict = blockers.length || !applicable ? "NOT_READY" : counts.warn ? "READY_WITH_WARNINGS" : "READY";
   return { stages, blockers, counts, verdict };
 }
 
+/** How often a refresh may run: one per type per minute, so the button cannot hammer Brevo or DNS. */
+const COOLDOWN_MS = 60_000;
+const gr = globalThis as unknown as { __tritorcBrevoRefreshAt?: { dns: number; all: number } };
+
 export async function buildReadiness(opts: ReadinessOptions): Promise<ReadinessReport> {
-  const p = await prepare(opts);
-  if ("stop" in p) return p.stop;
+  // only people who can edit may refresh; a refresh inside the cooldown gets the saved result and a note
+  let refresh = opts.refresh ?? null;
+  let note: string | undefined;
+  if (refresh) {
+    const at = (gr.__tritorcBrevoRefreshAt ??= { dns: 0, all: 0 });
+    const last = Math.max(at[refresh], refresh === "dns" ? at.all : 0);
+    if (opts.role === "viewer") {
+      refresh = null;
+      note = "Refreshing is for administrators and editors. This is the saved result.";
+    } else if (Date.now() - last < COOLDOWN_MS) {
+      refresh = null;
+      note = `Refreshed ${Math.max(1, Math.round((Date.now() - last) / 1000))} seconds ago, so this is that result. Refreshing again is possible after a minute.`;
+    } else at[refresh] = Date.now();
+  }
+  const p = await prepare({ ...opts, refresh });
+  if ("stop" in p) return note ? { ...p.stop, note } : p.stop;
   const { ctx, domain, domainNote, ips } = p;
   const { data, cfg } = ctx;
   const ev = domain ? evaluateDomain(ctx, domain) : null;
   const order = Object.fromEntries(STAGES.map((s, i) => [s.id, i]));
-  const checks = ev ? [...ev.checks, gateCheck(ctx)].sort((a, b) => order[a.stage] - order[b.stage]) : [];
+  let checks: ReadinessCheck[];
+  if (ev) checks = [...ev.checks, gateCheck(ctx)].sort((a, b) => order[a.stage] - order[b.stage]);
+  else {
+    // no sending domain to check: that is itself a mandatory unknown, never a green light
+    const failed = ["Domains", "Senders", "Campaigns"].filter((n) => ctx.sectionError(n));
+    const { add, out } = builder(ctx);
+    add("dom", "dom.exists", "A sending domain exists in Brevo", "UNKNOWN", failed.length ? `No sending domain could be worked out because Brevo's ${failed.map((n) => n.toLowerCase()).join(", ")} could not be loaded: ${failed.map((n) => ctx.sectionError(n)).join("; ")}` : "Brevo lists no domain, no sender and no sent campaign yet, so there is nothing to check. Add and authenticate a sending domain in Brevo.", "Brevo API", "IT", "Add and authenticate a sending domain in Brevo, or fix the Brevo sections that could not be loaded");
+    checks = out;
+  }
   const sum = summarise(checks);
 
   const cards: DomainCard[] = [...ctx.dns.keys(), ...data.domains.map((d) => d.domain)]
@@ -1055,7 +1146,9 @@ export async function buildReadiness(opts: ReadinessOptions): Promise<ReadinessR
     generatedAt: ctx.now.toISOString(),
     ruleVersion: RULE_VERSION,
     canEdit: opts.role !== "viewer",
+    canAdmin: isAdminRole(opts.role),
     role: opts.role,
+    ...(note ? { note } : {}),
     brevoSyncedAt: data.syncedAt,
     brevoStale: ctx.stale,
     brevoWarnings: data.warnings,
@@ -1076,9 +1169,10 @@ export async function buildReadiness(opts: ReadinessOptions): Promise<ReadinessR
     webhooks: ctx.webhooks,
     dedicatedIps: ips,
     sources: sourcesOf(data, ctx.webhooks, cfg, ctx.dns.size, true),
-    settings: { thresholds: cfg.thresholds, ramp: cfg.ramp, version: cfg.settingsVersion, updatedBy: cfg.settingsBy, updatedAt: cfg.settingsAt },
+    settings: settingsOf(cfg),
     gates,
     gateLog: cfg.gateLog.slice(0, 50),
+    gateLogTotal: cfg.gateLog.length,
   };
 }
 
@@ -1092,8 +1186,10 @@ export async function buildGate(campaignId: number, opts: { role: string }): Pro
 }
 
 /** Records a go-ahead or an override. The gate is evaluated again here: a blocked campaign needs a written reason. */
-export async function recordGate(campaignId: number, how: "approve" | "override", reason: string, by: string): Promise<GateDecision> {
-  const p = await prepare({ role: by });
+export async function recordGate(campaignId: number, how: "approve" | "override", reason: string, who: Actor): Promise<GateDecision> {
+  // overriding a blocked campaign is for administrators; the route checks too, this keeps the rule next to the logic
+  if (how === "override" && !isAdminRole(who.role)) throw new Error("Only an administrator can override a blocked campaign.");
+  const p = await prepare({ role: who.role });
   if ("stop" in p) throw new Error("Brevo is not connected");
   const c = p.ctx.data.campaigns.find((x) => x.id === campaignId);
   if (!c || c.status === "sent") throw new Error("That campaign is not a draft or scheduled campaign.");
@@ -1101,9 +1197,8 @@ export async function recordGate(campaignId: number, how: "approve" | "override"
   const text = reason.trim().slice(0, 500);
   if (how === "approve" && g.verdict === "BLOCKED") throw new Error("This campaign is blocked. Fix what blocks it, or record an override with a written reason.");
   if (how === "override" && text.length < 10) throw new Error("Write the reason for the override (at least a short sentence). It is kept in the log.");
-  const d: GateDecision = { at: new Date().toISOString(), campaignId, name: c.name, verdict: g.verdict, how, reason: how === "override" ? text : text || "", by, rule: RULE_VERSION, blockedBy: blockedBy(g) };
-  await addGateDecision(d);
-  return d;
+  const d: GateDecision = { at: new Date().toISOString(), campaignId, name: c.name, verdict: g.verdict, how, reason: how === "override" ? text : text || "", by: who.by, role: who.role, ...(who.login ? { login: who.login } : {}), ...(who.name ? { actorName: who.name } : {}), rule: RULE_VERSION, blockedBy: blockedBy(g) };
+  return addGateDecision(d);
 }
 
 /** The domains a manual alignment confirmation may name: those the report lists. */
@@ -1123,9 +1218,18 @@ export async function knownDomains(): Promise<Set<string>> {
 /** The signed-in role nginx puts in x-tritorc-role ("local" without it, i.e. local development). */
 export const actorRole = (request: Request) => (request.headers.get("x-tritorc-role") ?? "").toLowerCase().replace(/[^a-z_-]/g, "").slice(0, 30) || "local";
 
+/**
+ * Who is acting: the role, plus the sign-in login (x-tritorc-user) and display name (x-tritorc-name) when nginx passes them.
+ * Without those headers (local development) only the role is known.
+ */
+export function actorOf(request: Request): Actor {
+  const role = actorRole(request);
+  const login = (request.headers.get("x-tritorc-user") ?? "").trim().replace(/[^A-Za-z0-9._@+-]/g, "").slice(0, 80);
+  const name = (request.headers.get("x-tritorc-name") ?? "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 80);
+  return { role, ...(login ? { login } : {}), ...(name ? { name } : {}), by: login ? `${login} (${role})` : role };
+}
+
 /** An error message that can be shown: never contains the Brevo key. */
 export function safeMessage(e: unknown, fallback = "Something went wrong"): string {
-  const m = e instanceof Error ? e.message : fallback;
-  const key = process.env.BREVO_API_KEY?.trim();
-  return key ? m.split(key).join("[key]") : m;
+  return scrub(e instanceof Error ? e.message : fallback);
 }

@@ -152,8 +152,10 @@ export function ReadinessStatusLine({ api, onOpen }: { api: ReadinessApi; onOpen
       </div>
     );
   }
-  const tone = r.verdict === "NOT_READY" ? "bg-[#ffb4ab]" : r.verdict === "READY_WITH_WARNINGS" ? "bg-[#ffe9a8]" : "bg-[#c9f0d4]";
-  const head = r.verdict === "NOT_READY" ? "Not ready to send" : r.verdict === "READY_WITH_WARNINGS" ? "Ready, with warnings" : "Ready to send";
+  // never green when nothing was checked or part of Brevo could not be read
+  const verdict = r.verdict === "READY" && (!r.checks.length || r.brevoWarnings.length) ? "READY_WITH_WARNINGS" : r.verdict;
+  const tone = verdict === "NOT_READY" ? "bg-[#ffb4ab]" : verdict === "READY_WITH_WARNINGS" ? "bg-[#ffe9a8]" : "bg-[#c9f0d4]";
+  const head = verdict === "NOT_READY" ? "Not ready to send" : verdict === "READY_WITH_WARNINGS" ? "Ready, with warnings" : "Ready to send";
   const c = r.counts;
   return (
     <div className={cn(base, tone, "text-[#111]")} aria-live="polite">
@@ -161,7 +163,13 @@ export function ReadinessStatusLine({ api, onOpen }: { api: ReadinessApi; onOpen
       <span>
         {c.blockers} {c.blockers === 1 ? "blocker" : "blockers"} ({c.blockersFail} failing, {c.blockersUnknown} not verified) · {c.warn} {c.warn === 1 ? "warning" : "warnings"} · {c.unknown} unknown
       </span>
-      <span className="text-[12px] opacity-80">for {r.domain ?? "no domain"}</span>
+      <span className="text-[12px] opacity-80">for {r.domain ?? "no sending domain"}</span>
+      {!!r.brevoWarnings.length && (
+        <span className="font-semibold">
+          {r.brevoWarnings.length} Brevo section{r.brevoWarnings.length === 1 ? "" : "s"} could not be loaded: {r.brevoWarnings.map((w) => w.split(":")[0]).join(", ")}
+        </span>
+      )}
+      {r.brevoStale && <span className="font-semibold">Brevo data is old</span>}
       {busy && <span className="text-[12px] opacity-80">updating…</span>}
       <button type="button" onClick={onOpen} className="ml-auto inline-flex items-center gap-1 font-bold underline">
         Open Readiness <ChevronRight className="size-4" />
@@ -311,7 +319,9 @@ export function ReadinessTab({ api }: { api: ReadinessApi }) {
 
   const visible = r.checks.filter((c) => (stage === "all" || c.stage === stage) && (!onlyOpen || (c.status !== "PASS" && c.status !== "NA")));
   const c = r.counts;
-  const verdict = r.verdict === "NOT_READY" ? { tone: "bg-[#ffb4ab]", head: "Not ready to send" } : r.verdict === "READY_WITH_WARNINGS" ? { tone: "bg-[#ffe9a8]", head: `Ready, with ${c.warn} warning${c.warn === 1 ? "" : "s"}` } : { tone: "bg-[#c9f0d4]", head: "Ready to send" };
+  // never green when nothing was checked or part of Brevo could not be read
+  const state = r.verdict === "READY" && (!r.checks.length || r.brevoWarnings.length) ? "READY_WITH_WARNINGS" : r.verdict;
+  const verdict = state === "NOT_READY" ? { tone: "bg-[#ffb4ab]", head: "Not ready to send" } : state === "READY_WITH_WARNINGS" ? { tone: "bg-[#ffe9a8]", head: c.warn ? `Ready, with ${c.warn} warning${c.warn === 1 ? "" : "s"}` : "Not fully checked" } : { tone: "bg-[#c9f0d4]", head: "Ready to send" };
   const m = r.metrics;
   const d30 = m.domain30;
   const authDomains = r.domains.filter((d) => d.verified && d.authenticated).length;
@@ -333,14 +343,15 @@ export function ReadinessTab({ api }: { api: ReadinessApi }) {
         </Notice>
       )}
 
+      {r.note && <Notice tone="blue">{r.note}</Notice>}
       <div className="flex flex-wrap items-center gap-3">
         <DomainPicker api={api} />
         <span className="text-[12px] text-muted">{r.domainNote}</span>
         <span className="ml-auto flex gap-2">
-          <Button size="sm" onClick={() => void api.reload("dns")} disabled={api.busy}>
+          <Button size="sm" onClick={() => void api.reload("dns")} disabled={api.busy || !r.canEdit} title={r.canEdit ? undefined : "Only an administrator or editor can refresh"}>
             <RefreshCw className={cn("size-4", api.busy && "animate-spin")} /> Re-check DNS
           </Button>
-          <Button size="sm" onClick={() => void api.reload("all")} disabled={api.busy}>
+          <Button size="sm" onClick={() => void api.reload("all")} disabled={api.busy || !r.canEdit} title={r.canEdit ? undefined : "Only an administrator or editor can refresh"}>
             <RefreshCw className={cn("size-4", api.busy && "animate-spin")} /> Re-check all
           </Button>
         </span>
@@ -350,6 +361,7 @@ export function ReadinessTab({ api }: { api: ReadinessApi }) {
         <b className="text-[18px]">{verdict.head}</b>
         <span>
           {c.blockersFail} failing · {c.blockersUnknown} not yet verified · {c.warn} warning{c.warn === 1 ? "" : "s"}. Unknown counts as not passed for mandatory checks.
+          {!!r.brevoWarnings.length && ` Brevo could not load: ${r.brevoWarnings.map((w) => w.split(":")[0]).join(", ")}, so the checks that need it show Unknown.`}
         </span>
       </div>
 
@@ -651,10 +663,11 @@ export function AuthTab({ api }: { api: ReadinessApi }) {
         <p className="max-w-3xl text-[13px] text-muted">
           SPF, DKIM and DMARC are looked up in public DNS from the dashboard server, read only: nothing here changes a record. Results are kept for an hour. Brevo&apos;s verified and authenticated flags are shown beside them, but are a different thing.
         </p>
-        <Button size="sm" className="ml-auto" onClick={() => void api.reload("dns")} disabled={api.busy}>
+        <Button size="sm" className="ml-auto" onClick={() => void api.reload("dns")} disabled={api.busy || !r.canEdit} title={r.canEdit ? undefined : "Only an administrator or editor can refresh"}>
           <RefreshCw className={cn("size-4", api.busy && "animate-spin")} /> Refresh DNS
         </Button>
       </div>
+      {r.note && <Notice tone="blue">{r.note}</Notice>}
       {r.domains.map((d) => (
         <DomainBlock key={d.domain} card={d} api={api} />
       ))}

@@ -78,7 +78,12 @@ export interface BrevoLive {
   lists: BrevoList[];
   folders: { id: number; name: string; contacts: number }[];
   segments: { id: number; name: string; category: string; updatedAt: string }[];
-  contacts: { total: number; recent: BrevoContact[] };
+  contacts: {
+    total: number;
+    recent: BrevoContact[];
+    /** the account's own attribute names for country, industry and company; null when the account has none (or the attribute list could not be read) */
+    fields: { country: string | null; industry: string | null; company: string | null };
+  };
   blocked: { email: string; reason: string; blockedAt: string; sender: string }[];
   blockedTotal: number;
   companies: { id: string; name: string; domain: string; contacts: number; createdAt: string }[];
@@ -316,6 +321,19 @@ async function fetchAll(key: string): Promise<BrevoResult> {
       safe("Transactional event log", brevo<{ events?: { date: string; email: string; event: string; subject?: string; from?: string; templateId?: number }[] }>("smtp/statistics/events", key, { limit: "500", days: "30" }), {}),
     ]);
 
+    // which attribute holds the country, industry and company: read from the account's attribute list, never assumed
+    const attrNames = new Set((attrs.attributes ?? []).map((a) => a.name.toUpperCase()));
+    const detect = (envName: string, candidates: string[]): string | null => {
+      if (!attrs.attributes) return null;
+      const set = process.env[envName]?.trim().toUpperCase();
+      if (set) return attrNames.has(set) ? set : null;
+      return candidates.find((c) => attrNames.has(c)) ?? null;
+    };
+    const fields = {
+      country: detect("BREVO_ATTR_COUNTRY", ["COUNTRY", "COUNTRY_NAME"]),
+      industry: detect("BREVO_ATTR_INDUSTRY", ["SELECT_YOUR_INDUSTRY", "INDUSTRY", "VERTICAL", "SECTOR"]),
+      company: detect("BREVO_ATTR_COMPANY", ["COMPANY_NAME", "COMPANY", "ORGANIZATION", "ORGANISATION"]),
+    };
     const folderName = new Map(rawFolders.map((f) => [f.id, f.name]));
     const listName = new Map(rawLists.map((l) => [l.id, l.name]));
     const enumLabel = (attr: string, v: unknown) => {
@@ -382,15 +400,16 @@ async function fetchAll(key: string): Promise<BrevoResult> {
       segments: (segs.segments ?? []).map((s) => ({ id: s.id, name: s.segmentName, category: s.categoryName ?? "", updatedAt: day(s.updatedAt) })),
       contacts: {
         total: contactPage.count ?? 0,
+        fields,
         recent: (contactPage.contacts ?? []).map((c) => {
           const a = c.attributes ?? {};
           return {
             id: c.id,
             email: c.email ?? "",
             name: String(a.NAME ?? ([a.FIRSTNAME, a.LASTNAME].filter(Boolean).join(" ") || "")),
-            company: String(a.COMPANY_NAME ?? ""),
-            country: a.COUNTRY != null ? enumLabel("COUNTRY", a.COUNTRY) : "",
-            industry: a.SELECT_YOUR_INDUSTRY != null ? enumLabel("SELECT_YOUR_INDUSTRY", a.SELECT_YOUR_INDUSTRY) : "",
+            company: String(a[fields.company ?? "COMPANY_NAME"] ?? ""),
+            country: a[fields.country ?? "COUNTRY"] != null ? enumLabel(fields.country ?? "COUNTRY", a[fields.country ?? "COUNTRY"]) : "",
+            industry: a[fields.industry ?? "SELECT_YOUR_INDUSTRY"] != null ? enumLabel(fields.industry ?? "SELECT_YOUR_INDUSTRY", a[fields.industry ?? "SELECT_YOUR_INDUSTRY"]) : "",
             lists: (c.listIds ?? []).map((id) => listName.get(id) ?? String(id)).join(", "),
             blocked: !!c.emailBlacklisted,
             createdAt: day(c.createdAt),

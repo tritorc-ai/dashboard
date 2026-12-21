@@ -5,7 +5,8 @@ import { actorRole, buildReadiness, safeMessage } from "@/lib/server/brevo-readi
  * Brevo readiness: seven stages of checks with PASS / WARN / FAIL / UNKNOWN / NA status, evidence and owners, built from the
  * live Brevo data, independent DNS lookups and the manual confirmations on file. Read-only toward Brevo and DNS; viewers may read.
  * `?domain=` picks the sending domain (one Brevo knows about); `?refresh=dns` asks DNS and Brevo's domain pages again,
- * `?refresh=all` also reloads Brevo.
+ * `?refresh=all` also reloads Brevo. Only administrators and editors can refresh, and each type at most once a minute
+ * (otherwise the saved result comes back with a note).
  */
 export async function GET(request: Request) {
   await connection();

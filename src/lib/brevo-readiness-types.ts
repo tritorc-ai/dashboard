@@ -102,17 +102,17 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   brevoMaxAgeHours: 24,
 };
 export const THRESHOLD_FIELDS: { key: keyof Thresholds; label: string; unit: string; step: number; min: number; max: number; hint: string }[] = [
-  { key: "hardBounceWarn", label: "Hard bounce rate: warning", unit: "%", step: 0.1, min: 0, max: 100, hint: "Hard bounces divided by sent. Playbook target: below 1%." },
-  { key: "hardBounceCritical", label: "Hard bounce rate: pause", unit: "%", step: 0.1, min: 0, max: 100, hint: "Pause the affected segment and clean the list. Playbook: 2% or more." },
-  { key: "complaintWarn", label: "Complaint rate: warning", unit: "%", step: 0.01, min: 0, max: 100, hint: "Complaints divided by delivered (TRITORC internal formula, not Google's). Playbook: 0.10%." },
-  { key: "complaintCritical", label: "Complaint rate: critical", unit: "%", step: 0.01, min: 0, max: 100, hint: "Playbook: 0.30% is critical." },
-  { key: "unsubWarn", label: "Unsubscribe rate: warning", unit: "%", step: 0.1, min: 0, max: 100, hint: "Unsubscribes divided by delivered. Playbook: investigate above 0.5%." },
-  { key: "unsubCritical", label: "Unsubscribe rate: risk", unit: "%", step: 0.1, min: 0, max: 100, hint: "Brevo treats rates above 1% as a potential account risk." },
-  { key: "freqCap", label: "Marketing emails per list in 30 days", unit: "emails", step: 1, min: 1, max: 60, hint: "Playbook: no more than 4 marketing messages per contact in a rolling 30 days. Checked per list, as an upper bound." },
-  { key: "spikePct", label: "Volume spike over plan", unit: "%", step: 1, min: 0, max: 1000, hint: "A sending day is a spike when it exceeds the ramp plan by more than this." },
-  { key: "missingFieldWarnPct", label: "Missing contact fields: warning", unit: "%", step: 1, min: 0, max: 100, hint: "Share of contacts missing country, industry or company. Twice this share is a failure." },
-  { key: "minSample", label: "Smallest campaign judged", unit: "sent", step: 1, min: 0, max: 100000, hint: "Campaigns smaller than this are not flagged one by one: a single bounce would look like a huge rate." },
-  { key: "brevoMaxAgeHours", label: "Brevo data counts as stale after", unit: "hours", step: 1, min: 1, max: 720, hint: "Older Brevo data turns its checks UNKNOWN instead of showing an old result." },
+  { key: "hardBounceWarn", label: "Hard bounce rate: warning", unit: "%", step: 0.1, min: 0, max: 10, hint: "Hard bounces divided by sent. Playbook target: below 1%." },
+  { key: "hardBounceCritical", label: "Hard bounce rate: pause", unit: "%", step: 0.1, min: 0.1, max: 10, hint: "Pause the affected segment and clean the list. Playbook: 2% or more." },
+  { key: "complaintWarn", label: "Complaint rate: warning", unit: "%", step: 0.01, min: 0, max: 1, hint: "Complaints divided by delivered (TRITORC internal formula, not Google's). Playbook: 0.10%." },
+  { key: "complaintCritical", label: "Complaint rate: critical", unit: "%", step: 0.01, min: 0.01, max: 1, hint: "Playbook: 0.30% is critical." },
+  { key: "unsubWarn", label: "Unsubscribe rate: warning", unit: "%", step: 0.1, min: 0, max: 5, hint: "Unsubscribes divided by delivered. Playbook: investigate above 0.5%." },
+  { key: "unsubCritical", label: "Unsubscribe rate: risk", unit: "%", step: 0.1, min: 0.1, max: 5, hint: "Brevo treats rates above 1% as a potential account risk." },
+  { key: "freqCap", label: "Marketing emails per list in 30 days", unit: "emails", step: 1, min: 1, max: 30, hint: "Playbook: no more than 4 marketing messages per contact in a rolling 30 days. Checked per list, as an upper bound." },
+  { key: "spikePct", label: "Volume spike over plan", unit: "%", step: 1, min: 0, max: 500, hint: "A sending day is a spike when it exceeds the ramp plan by more than this." },
+  { key: "missingFieldWarnPct", label: "Missing contact fields: warning", unit: "%", step: 1, min: 0, max: 50, hint: "Share of contacts missing country, industry or company. Twice this share is a failure." },
+  { key: "minSample", label: "Smallest campaign judged", unit: "sent", step: 1, min: 0, max: 1000, hint: "Campaigns smaller than this are not flagged one by one: a single bounce would look like a huge rate." },
+  { key: "brevoMaxAgeHours", label: "Brevo data counts as stale after", unit: "hours", step: 1, min: 1, max: 168, hint: "Older Brevo data turns its checks UNKNOWN instead of showing an old result." },
 ];
 
 export interface RampStage {
@@ -218,11 +218,20 @@ export const MANUAL_CHECKS: Record<string, ManualDef> = {
 /** per-campaign confirmations on the launch gate */
 export const GATE_MANUAL_RE = /^gate\.(\d{1,10})\.(qa|ok)$/;
 /** the alignment test belongs to one domain: dom.align:<domain> */
-export const DOMAIN_MANUAL_RE = /^dom\.align:([a-z0-9][a-z0-9.-]{1,251}[a-z0-9])$/;
-export const isManualId = (id: string) => (id !== "dom.align" && id in MANUAL_CHECKS) || GATE_MANUAL_RE.test(id) || DOMAIN_MANUAL_RE.test(id);
+export const DOMAIN_MANUAL_RE = /^(dom\.align|rep\.bl):([a-z0-9][a-z0-9.-]{1,251}[a-z0-9])$/;
+/** the warm-up approval belongs to one domain and one stage: wu.appr:<domain>:<stage> */
+export const WARMUP_MANUAL_RE = /^wu\.appr:([a-z0-9][a-z0-9.-]{1,251}[a-z0-9]):(\d{1,2})$/;
+/** the domain a scoped confirmation names, if any */
+export const manualDomain = (id: string): string | null => DOMAIN_MANUAL_RE.exec(id)?.[2] ?? WARMUP_MANUAL_RE.exec(id)?.[1] ?? null;
+const SCOPED = new Set(["dom.align", "rep.bl", "wu.appr"]);
+export const isManualId = (id: string) => (!SCOPED.has(id) && Object.hasOwn(MANUAL_CHECKS, id)) || GATE_MANUAL_RE.test(id) || DOMAIN_MANUAL_RE.test(id) || WARMUP_MANUAL_RE.test(id);
 
 export interface ManualRecord {
+  /** who, for display: "login (role)" when the sign-in is known, otherwise the role */
   by: string;
+  role?: string;
+  login?: string;
+  name?: string;
   at: string;
   note?: string;
 }
@@ -327,9 +336,12 @@ export interface DbHealth {
   /** the contacts the numbers below are based on (Brevo's newest 1,000) */
   sampleSize: number;
   sampleBlocked: number;
+  /** the attribute names found in the account for each field; null when the account has none, so the field is not checked */
+  fields: { country: string | null; industry: string | null; company: string | null };
   missingCountry: number;
   missingIndustry: number;
   missingCompany: number;
+  /** contacts missing at least one of the fields that exist in the account */
   missingAny: number;
   duplicates: number;
   blockedTotal: number;
@@ -359,11 +371,15 @@ export interface WarmupReport {
   avg7: number;
   baseline: number | null;
   changePct: number | null;
+  /** emails sent in the last 14 complete days; the bounce and complaint rates need a minimum of these */
+  sent14: number;
   hardBounce14: number | null;
   complaint14: number | null;
   spikes: { date: string; sent: number; plan: number }[];
   healthy: boolean;
   healthReasons: string[];
+  /** the domain's mandatory domain checks all pass (a stage may only advance with authentication passing) */
+  authOk: boolean;
   next: { max: number; fromDay: number; daysToGo: number } | null;
   approvedBy?: string;
   approvedAt?: string;
@@ -429,7 +445,12 @@ export interface GateDecision {
   how: "approve" | "override";
   reason: string;
   by: string;
+  role?: string;
+  login?: string;
+  actorName?: string;
   rule: string;
+  /** the thresholds and ramp plan version in force when the decision was recorded */
+  settingsVersion?: number;
   /** ids of the mandatory checks that were not passing */
   blockedBy: string[];
 }
@@ -467,6 +488,14 @@ export interface GateReport {
   ruleVersion: string;
 }
 
+export interface SettingsChange {
+  at: string;
+  by: string;
+  version: number;
+  /** one entry per value changed: what, from, to */
+  changes: { key: string; from: string; to: string }[];
+}
+
 export interface ReadinessReport {
   /** false: no BREVO_API_KEY is set */
   configured: boolean;
@@ -475,7 +504,11 @@ export interface ReadinessReport {
   ruleVersion: string;
   /** the signed-in role is allowed to confirm checks and change settings (viewers are not) */
   canEdit: boolean;
+  /** an administrator (or local development): may change thresholds and override a blocked campaign */
+  canAdmin: boolean;
   role: string;
+  /** set when a refresh was asked for but not done (a viewer asked, or one ran less than a minute ago) */
+  note?: string;
   brevoSyncedAt: string | null;
   brevoStale: boolean;
   brevoWarnings: string[];
@@ -494,9 +527,11 @@ export interface ReadinessReport {
   webhooks: WebhookAudit | null;
   dedicatedIps: number | null;
   sources: SourceStatus[];
-  settings: { thresholds: Thresholds; ramp: RampStage[]; version: number; updatedBy?: string; updatedAt?: string };
+  settings: { thresholds: Thresholds; ramp: RampStage[]; version: number; updatedBy?: string; updatedAt?: string; history: SettingsChange[]; historyTotal: number };
   gates: GateSummary[];
+  /** the newest decisions (gateLogTotal in all are kept) */
   gateLog: GateDecision[];
+  gateLogTotal: number;
 }
 
 export const STATUS_LABEL: Record<CheckStatus, string> = { PASS: "Pass", WARN: "Warning", FAIL: "Fail", UNKNOWN: "Unknown", NA: "N/A" };
