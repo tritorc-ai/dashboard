@@ -5,6 +5,7 @@
 //   BREVO_API_KEY        required; without it the "Email me a sign-in code" button is not shown
 //   AUTH_SENDER_EMAIL    optional; one address or several separated by commas, tried in order (the next is used if one is refused);
 //                        otherwise REPORT_SENDER_EMAIL, otherwise the first active sender on the Brevo account
+//   AUTH_ADMIN_SENDER_EMAIL optional; extra sender(s) tried last, and ONLY when the code is for an administrator account
 //   AUTH_SENDER_NAME     optional; default "TRITORC"
 //
 // Safety: a code works once, for 10 minutes, and is burned after 5 wrong guesses. Only its hash is stored. One code per
@@ -66,16 +67,18 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
   async function sendersOf() {
     if (senders) return senders;
     const name = (process.env.AUTH_SENDER_NAME || 'TRITORC').trim();
-    const set = [...new Set([process.env.AUTH_SENDER_EMAIL, process.env.REPORT_SENDER_EMAIL].filter(Boolean).join(',').split(',').map((x) => x.trim()).filter((x) => EMAIL_RE.test(x)))];
-    if (set.length) return (senders = set.map((email) => ({ name, email })));
+    const emails = (v) => [...new Set(String(v || '').split(',').map((x) => x.trim()).filter((x) => EMAIL_RE.test(x)))];
+    const admins = emails(process.env.AUTH_ADMIN_SENDER_EMAIL);
+    const set = emails([process.env.AUTH_SENDER_EMAIL, process.env.REPORT_SENDER_EMAIL].filter(Boolean).join(',')).filter((x) => !admins.includes(x));
+    if (set.length) return (senders = { all: set.map((email) => ({ name, email })), admin: admins.map((email) => ({ name, email })) });
     const r = await fetch('https://api.brevo.com/v3/senders', { headers: { 'api-key': KEY, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
     if (!r.ok) throw new Error(`Brevo senders: HTTP ${r.status}`);
     const list = (await r.json()).senders || [];
     const pick = list.find((x) => x.active) || list[0];
     if (!pick) throw new Error('Brevo has no sender');
-    return (senders = [{ name, email: pick.email }]);
+    return (senders = { all: [{ name, email: pick.email }], admin: [] });
   }
-  async function sendCode(to, name, code) {
+  async function sendCode(to, name, code, isAdmin = false) {
     const base = {
       to: [{ email: to, ...(name ? { name } : {}) }],
       subject: `${code} is your TRITORC sign-in code`,
@@ -84,7 +87,8 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
       tags: ['tritorc-sign-in'],
     };
     let lastError;
-    for (const sender of await sendersOf()) {
+    const pool = await sendersOf();
+    for (const sender of isAdmin ? [...pool.all, ...pool.admin] : pool.all) {
       try {
         const r = await fetch('https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
@@ -168,7 +172,7 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
         // The page answers at once; the email goes out in the background (Brevo takes about a second to accept it, and
         // waiting for it made the sign-in feel slow). If it fails, the code is dropped and the log says why, so
         // "send a new code" works straight away.
-        sendCode(to, user.name, code).then(
+        sendCode(to, user.name, code, user.role === 'admin').then(
           () => console.log(new Date().toISOString(), 'sign-in code emailed to', mask(to)),
           async (e) => {
             console.error(new Date().toISOString(), 'sign-in code not sent:', e.message);
