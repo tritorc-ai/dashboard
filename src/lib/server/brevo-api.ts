@@ -25,6 +25,13 @@ export interface BrevoCampaign {
   /** sent date for sent campaigns, planned date for scheduled ones, "" for drafts */
   date: string;
   sender: string;
+  /** the sender's address (`sender` above is the display name when there is one) */
+  senderEmail: string;
+  replyTo: string;
+  /** audience: list ids, exclusion list ids and segment ids */
+  listIds: number[];
+  exclusionListIds: number[];
+  segmentIds: number[];
   tag: string;
   sent: number;
   delivered: number;
@@ -145,6 +152,16 @@ async function brevo<T>(path: string, key: string, params: Record<string, string
 }
 
 /**
+ * One read-only Brevo call for other server modules (the readiness checks). Throws "Brevo is not connected" without a key
+ * and "Brevo API <status>: <message>" on an error answer; neither message ever contains the key.
+ */
+export async function brevoRead<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+  const key = process.env.BREVO_API_KEY?.trim();
+  if (!key) throw new Error("Brevo is not connected");
+  return brevo<T>(path, key, params);
+}
+
+/**
  * The pages of a Brevo list endpoint, up to `max` rows. `pageParam` is for endpoints that use page numbers instead of
  * offsets. When the first page says how many rows there are, the other pages are fetched side by side.
  */
@@ -193,7 +210,9 @@ interface RawCampaign {
   sentDate?: string;
   scheduledAt?: string;
   tag?: string;
+  replyTo?: string;
   sender?: { name?: string; email?: string };
+  recipients?: { lists?: number[]; exclusionLists?: number[]; segments?: number[] };
   statistics?: { globalStats?: RawStats };
 }
 interface RawContact {
@@ -317,6 +336,11 @@ async function fetchAll(key: string): Promise<BrevoResult> {
         status: c.status ?? "",
         date: day(c.sentDate || c.scheduledAt),
         sender: c.sender?.name ?? c.sender?.email ?? "",
+        senderEmail: (c.sender?.email ?? "").trim().toLowerCase(),
+        replyTo: (c.replyTo ?? "").trim().toLowerCase(),
+        listIds: (c.recipients?.lists ?? []).filter((x) => typeof x === "number"),
+        exclusionListIds: (c.recipients?.exclusionLists ?? []).filter((x) => typeof x === "number"),
+        segmentIds: (c.recipients?.segments ?? []).filter((x) => typeof x === "number"),
         tag: c.tag ?? "",
         sent,
         delivered: s.delivered ?? Math.max(0, sent - soft - hard),

@@ -8,6 +8,22 @@ import { downloadCsv, toCsv } from "@/lib/csv";
 import type { BrevoCampaign, BrevoCampaignDetail, BrevoLive, BrevoResult } from "@/lib/server/brevo-api";
 import { fetchBrevo, STALE_RETRY_MS } from "@/lib/brevo-client";
 import { BrevoPlanSheet } from "./plan-sheet";
+import { AuthTab, ReadinessStatusLine, ReadinessTab, useReadiness } from "./readiness-ui";
+import { GateTab, SetupTab, WarmupTab } from "./readiness-more";
+
+type View = "data" | "plan" | "ready" | "auth" | "warm" | "gate" | "setup";
+/** the views that are about readiness, not about Brevo's own numbers */
+const VIEWS: readonly (readonly [View, string])[] = [
+  ["data", "Live Brevo data"],
+  ["plan", "Planning calendar"],
+  ["ready", "Readiness"],
+  ["auth", "Authentication"],
+  ["warm", "Warm-up"],
+  ["gate", "Launch gate"],
+  ["setup", "Thresholds & setup"],
+];
+const OVERVIEW =
+  "Brevo reports what was sent and what happened to it. This section adds what Brevo cannot say on its own: whether the domain passes independent SPF, DKIM and DMARC checks, whether the sender, the contact data and the warm-up volume are ready, and whether a campaign may go out. Each check shows Pass, Warning, Fail or Unknown with its evidence, source, owner and fix; Unknown counts as not passed, and \"delivered\" means a server accepted the mail, not that it reached the inbox.";
 
 type Cell = string | number;
 interface Col {
@@ -189,7 +205,8 @@ export default function BrevoPage() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const [open, setOpen] = useState<number | null>(null);
-  const [view, setView] = useState<"data" | "plan">("data");
+  const [view, setView] = useState<View>("data");
+  const readiness = useReadiness();
 
   const load = useCallback(async (refresh = false, quiet = false) => {
     if (!quiet) setBusy(true);
@@ -264,13 +281,9 @@ export default function BrevoPage() {
     <>
       <PageHeader
         title="Brevo"
-        description={
-          view === "plan"
-            ? "Plan the team's email sends in a sheet: date, campaign, subject, audience, owner and status. Link a row to its Brevo campaign number to see how it did."
-            : "Everything Brevo shares with the dashboard, read live and shown as sheets: campaigns, contacts, lists, segments, templates, senders, transactional email and more. Click a heading to sort."
-        }
+        description={OVERVIEW}
         actions={
-          view === "plan" ? undefined : (
+          view !== "data" ? undefined : (
           <>
             <input
               value={q}
@@ -302,26 +315,40 @@ export default function BrevoPage() {
         }
       />
 
-      <div role="tablist" aria-label="Brevo views" className="mb-4 inline-flex overflow-hidden rounded-[4px] border-2 border-ink">
-        {(
-          [
-            ["data", "Live Brevo data"],
-            ["plan", "Planning calendar"],
-          ] as const
-        ).map(([id, label]) => (
+      <ReadinessStatusLine api={readiness} onOpen={() => setView("ready")} />
+
+      <div role="tablist" aria-label="Brevo views" className="mb-4 inline-flex max-w-full overflow-x-auto rounded-[4px] border-2 border-ink">
+        {VIEWS.map(([id, label]) => (
           <button
             key={id}
             role="tab"
             aria-selected={view === id}
             onClick={() => setView(id)}
-            className={cn("px-4 py-1.5 text-[13px] font-bold", view === id ? "bg-brand text-white" : "bg-surface hover:bg-surface-2")}
+            className={cn("shrink-0 px-4 py-1.5 text-[13px] font-bold", view === id ? "bg-brand text-white" : "bg-surface hover:bg-surface-2")}
           >
             {label}
           </button>
         ))}
       </div>
+      {(view === "data" || view === "plan") && (
+        <p className="-mt-2 mb-3 max-w-3xl text-[13px] text-muted">
+          {view === "plan"
+            ? "Plan the team's email sends in a sheet: date, campaign, subject, audience, owner and status. Link a row to its Brevo campaign number to see how it did."
+            : "Everything Brevo shares with the dashboard, read live and shown as sheets: campaigns, contacts, lists, segments, templates, senders, transactional email and more. Click a heading to sort."}
+        </p>
+      )}
 
-      {view === "plan" ? (
+      {view === "ready" ? (
+        <ReadinessTab api={readiness} />
+      ) : view === "auth" ? (
+        <AuthTab api={readiness} />
+      ) : view === "warm" ? (
+        <WarmupTab api={readiness} />
+      ) : view === "gate" ? (
+        <GateTab api={readiness} />
+      ) : view === "setup" ? (
+        <SetupTab api={readiness} />
+      ) : view === "plan" ? (
         <BrevoPlanSheet listNames={data?.lists.map((l) => l.name) ?? []} campaigns={data?.campaigns ?? []} />
       ) : (
       <>
