@@ -30,6 +30,7 @@ import { cn } from "@/lib/cn";
 import { Button, Select } from "@/components/ui";
 import { PostDrawerProvider } from "@/components/post-drawer";
 import { ActivityBell, UpdatedButton } from "@/components/header-live";
+import { AskButton, AskProvider } from "@/components/ask-claude";
 import { useData } from "@/components/data-provider";
 import { sourceStatuses } from "@/lib/freshness";
 import { useDashboard } from "@/lib/use-dashboard";
@@ -223,6 +224,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <PostDrawerProvider>
+      <AskProvider>
       <a
         href="#main"
         className="no-print fixed left-3 top-3 z-50 -translate-y-20 rounded-full bg-brand px-4 py-2 text-sm font-semibold text-white focus:translate-y-0"
@@ -270,6 +272,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </Button>
               <div className="min-w-0 flex-1">{!hideFilters && <FilterBar />}</div>
               <UpdatedButton />
+              <AskButton />
               <ActivityBell />
               <Button variant="outline" size="sm" onClick={toggle} aria-label="Toggle dark mode" title="Toggle theme">
                 {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}<span className="hidden sm:inline">Theme</span>
@@ -281,6 +284,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </main>
         </div>
       </div>
+      </AskProvider>
     </PostDrawerProvider>
   );
 }
