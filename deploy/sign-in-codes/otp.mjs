@@ -3,7 +3,8 @@
 //
 // Settings (in /etc/tritorc/auth.env):
 //   BREVO_API_KEY        required; without it the "Email me a sign-in code" button is not shown
-//   AUTH_SENDER_EMAIL    optional; otherwise REPORT_SENDER_EMAIL, otherwise the first active sender on the Brevo account
+//   AUTH_SENDER_EMAIL    optional; one address or several separated by commas, tried in order (the next is used if one is refused);
+//                        otherwise REPORT_SENDER_EMAIL, otherwise the first active sender on the Brevo account
 //   AUTH_SENDER_NAME     optional; default "TRITORC"
 //
 // Safety: a code works once, for 10 minutes, and is burned after 5 wrong guesses. Only its hash is stored. One code per
@@ -30,7 +31,7 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
   try { await codes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }); await codes.createIndex({ userId: 1 }); } catch (e) { console.error('login_codes index:', e.message); }
   console.log(on ? 'Email sign-in codes: on' : 'Email sign-in codes: off (no BREVO_API_KEY)');
   // look the sender up once now, so the first code after a restart is not slower than the rest
-  if (on) setTimeout(() => senderOf().catch((e) => console.error('Brevo sender lookup:', e.message)), 0);
+  if (on) setTimeout(() => sendersOf().catch((e) => console.error('Brevo sender lookup:', e.message)), 0);
 
   /* ---------- limits (in memory, like the password lock-out) ---------- */
   const hits = new Map();
@@ -59,35 +60,46 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
   const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
   /* ---------- email (Brevo) ---------- */
-  let sender = null;
-  async function senderOf() {
-    if (sender) return sender;
+  // Sender addresses are tried in order: if Brevo refuses the first (say it stops being allowed), the next one is used.
+  // AUTH_SENDER_EMAIL may hold several, separated by commas. With none set, the first active sender on the Brevo account is used.
+  let senders = null;
+  async function sendersOf() {
+    if (senders) return senders;
     const name = (process.env.AUTH_SENDER_NAME || 'TRITORC').trim();
-    const email = (process.env.AUTH_SENDER_EMAIL || process.env.REPORT_SENDER_EMAIL || '').trim();
-    if (email) return (sender = { name, email });
+    const set = [...new Set([process.env.AUTH_SENDER_EMAIL, process.env.REPORT_SENDER_EMAIL].filter(Boolean).join(',').split(',').map((x) => x.trim()).filter((x) => EMAIL_RE.test(x)))];
+    if (set.length) return (senders = set.map((email) => ({ name, email })));
     const r = await fetch('https://api.brevo.com/v3/senders', { headers: { 'api-key': KEY, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
     if (!r.ok) throw new Error(`Brevo senders: HTTP ${r.status}`);
     const list = (await r.json()).senders || [];
-    const pick = list.find((s) => s.active) || list[0];
+    const pick = list.find((x) => x.active) || list[0];
     if (!pick) throw new Error('Brevo has no sender');
-    return (sender = { name, email: pick.email });
+    return (senders = [{ name, email: pick.email }]);
   }
   async function sendCode(to, name, code) {
-    const body = {
-      sender: await senderOf(),
+    const base = {
       to: [{ email: to, ...(name ? { name } : {}) }],
       subject: `${code} is your TRITORC sign-in code`,
       htmlContent: emailHtml(name, code),
       textContent: `Your TRITORC sign-in code is ${code}\n\nIt works once, for ${CODE_MINUTES} minutes.\nIf you did not ask for it, you can ignore this email: nobody can sign in without the code.`,
       tags: ['tritorc-sign-in'],
     };
-    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': KEY, accept: 'application/json', 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!r.ok) throw new Error(`Brevo send: HTTP ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`);
+    let lastError;
+    for (const sender of await sendersOf()) {
+      try {
+        const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: { 'api-key': KEY, accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify({ ...base, sender }),
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (r.ok) return;
+        lastError = new Error(`Brevo send: HTTP ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`);
+      } catch (e) {
+        lastError = e;
+      }
+      console.error(new Date().toISOString(), 'sign-in code: sender', mask(sender.email), 'failed:', lastError.message);
+    }
+    throw lastError;
   }
 
   /* ---------- pages ---------- */
