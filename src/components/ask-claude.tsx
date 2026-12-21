@@ -91,7 +91,46 @@ function Md({ text }: { text: string }) {
     );
     list = null;
   };
+  let table: string[][] | null = null;
+  const flushTable = () => {
+    if (!table) return;
+    const [head, ...body] = table;
+    out.push(
+      <div key={out.length} className="my-2 overflow-x-auto">
+        <table className="w-full border-collapse text-[12.5px]">
+          <thead>
+            <tr>
+              {head.map((c, i) => (
+                <th key={i} className="border-b border-line px-2 py-1 text-left font-bold">
+                  {inline(c)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {body.map((r, ri) => (
+              <tr key={ri}>
+                {r.map((c, i) => (
+                  <td key={i} className="border-b border-line/60 px-2 py-1">
+                    {inline(c)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>,
+    );
+    table = null;
+  };
   for (const line of text.split("\n")) {
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      flush();
+      if (/^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(line) && /-/.test(line)) continue; // the |---|---| row
+      (table ??= []).push(line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+      continue;
+    }
+    flushTable();
     const li = /^\s*(?:([-*•])|(\d+[.)]))\s+(.*)$/.exec(line);
     if (li) {
       const ordered = !li[1];
@@ -111,6 +150,7 @@ function Md({ text }: { text: string }) {
     }
   }
   flush();
+  flushTable();
   return <>{out}</>;
 }
 
