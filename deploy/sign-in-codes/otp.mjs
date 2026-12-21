@@ -150,8 +150,8 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
       // but the page looks the same either way
       if (to && !(last.has(id) && Date.now() - last.get(id) < GAP_MS) && !overLimit('u:' + id, PER_HOUR, HOUR)) {
         const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-        await codes.deleteMany({ userId: user._id });
-        await codes.insertOne({ userId: user._id, hash: hashOf(id, code), attempts: 0, createdAt: new Date(), expiresAt: new Date(Date.now() + CODE_MINUTES * 60e3), ip });
+        // one database round trip: the account's single code is replaced by the new one
+        await codes.replaceOne({ userId: user._id }, { userId: user._id, hash: hashOf(id, code), attempts: 0, createdAt: new Date(), expiresAt: new Date(Date.now() + CODE_MINUTES * 60e3), ip }, { upsert: true });
         last.set(id, Date.now());
         // The page answers at once; the email goes out in the background (Brevo takes about a second to accept it, and
         // waiting for it made the sign-in feel slow). If it fails, the code is dropped and the log says why, so
