@@ -187,6 +187,10 @@ function AskPanel({ setStatus }: { setStatus: (s: Status) => void }) {
         </Button>
       </div>
 
+      <div className="border-b border-line bg-brand-soft/50 px-4 py-2.5 text-[12.5px] leading-snug text-muted">
+        <b className="text-ink">What this does:</b> an assistant for this dashboard. Ask in plain English and Claude looks up the dashboard&apos;s own numbers (posts, followers, website visits, Meta ads, Lead Desk, calendars) and answers from them. It only reads: it cannot change, send or delete anything.
+      </div>
+
       {st && !st.configured ? (
         <div className="m-4 rounded-xl border border-line bg-surface-2 p-3 text-sm">
           Ask Claude is not set up yet. {isAdmin ? <>Add the API key under <a href="/settings" className="font-semibold text-brand underline">Settings, Ask Claude</a>. It takes two minutes.</> : "Ask an administrator to add the API key in Settings."}
@@ -198,7 +202,7 @@ function AskPanel({ setStatus }: { setStatus: (s: Status) => void }) {
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-[13.5px] leading-relaxed">
             {msgs.length === 0 && (
               <div>
-                <p className="text-muted">Ask about posts, followers, website visits, Meta ads, leads or the calendars. Claude reads the dashboard&apos;s numbers and answers; it cannot change anything.</p>
+                <p className="text-muted">Try one of these, or type your own question:</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {PROMPTS.map((p) => (
                     <button key={p} type="button" onClick={() => void send(p)} className="rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[12.5px] font-semibold hover:border-brand hover:text-brand">
