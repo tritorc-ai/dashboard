@@ -65,6 +65,11 @@ export default function ContentCalendarPage() {
     title: `${String(r.values.title)} (${String(r.values.status)})`,
     tone: TYPE_TONE[String(r.values.type)] ?? "gray",
     onClick: () => setView("sheet"),
+    onDelete: canEdit
+      ? () => {
+          if (confirm(`Delete this row${r.values.title ? `: "${String(r.values.title).slice(0, 40)}"` : ""}?`)) void cal.remove(r.id);
+        }
+      : undefined,
   }));
 
   const exportCsv = () =>
@@ -128,6 +133,9 @@ export default function ContentCalendarPage() {
             onCommit={(id, key, value) => cal.change(id, { [key]: value })}
             onRemove={(r) => {
               if (confirm(`Delete this row${r.values.title ? `: "${String(r.values.title).slice(0, 40)}"` : ""}?`)) void cal.remove(r.id);
+            }}
+            onRemoveMany={async (list) => {
+              if (confirm(`Delete ${list.length} row${list.length === 1 ? "" : "s"}? This cannot be undone.`)) await Promise.allSettled(list.map((r) => cal.remove(r.id)));
             }}
             onAdd={() => void add()}
             addLabel={`Add ${tab === ALL ? "content" : tab.toLowerCase()}`}

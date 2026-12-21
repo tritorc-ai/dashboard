@@ -29,6 +29,8 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
   // index trouble must never stop the sign-in service from starting
   try { await codes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }); await codes.createIndex({ userId: 1 }); } catch (e) { console.error('login_codes index:', e.message); }
   console.log(on ? 'Email sign-in codes: on' : 'Email sign-in codes: off (no BREVO_API_KEY)');
+  // look the sender up once now, so the first code after a restart is not slower than the rest
+  if (on) setTimeout(() => senderOf().catch((e) => console.error('Brevo sender lookup:', e.message)), 0);
 
   /* ---------- limits (in memory, like the password lock-out) ---------- */
   const hits = new Map();
@@ -151,15 +153,17 @@ export async function createOtp({ db, users, html, redirect, readBody, sameOrigi
         await codes.deleteMany({ userId: user._id });
         await codes.insertOne({ userId: user._id, hash: hashOf(id, code), attempts: 0, createdAt: new Date(), expiresAt: new Date(Date.now() + CODE_MINUTES * 60e3), ip });
         last.set(id, Date.now());
-        try {
-          await sendCode(to, user.name, code);
-          console.log(new Date().toISOString(), 'sign-in code emailed to', mask(to));
-        } catch (e) {
-          await codes.deleteMany({ userId: user._id });
-          last.delete(id);
-          console.error(new Date().toISOString(), 'sign-in code not sent:', e.message);
-          return html(res, 200, askPage({ next, login, error: 'The code could not be emailed just now. Try again in a minute, or sign in with your password.' }));
-        }
+        // The page answers at once; the email goes out in the background (Brevo takes about a second to accept it, and
+        // waiting for it made the sign-in feel slow). If it fails, the code is dropped and the log says why, so
+        // "send a new code" works straight away.
+        sendCode(to, user.name, code).then(
+          () => console.log(new Date().toISOString(), 'sign-in code emailed to', mask(to)),
+          async (e) => {
+            console.error(new Date().toISOString(), 'sign-in code not sent:', e.message);
+            last.delete(id);
+            await codes.deleteMany({ userId: user._id }).catch(() => {});
+          },
+        );
       }
       return redirect(res, `/auth/otp?sent=1&login=${encodeURIComponent(login)}&next=${encodeURIComponent(next)}`);
     }

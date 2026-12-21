@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Download, Table2, Trash2, Upload } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Download, Table2, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { CalKind, CalRecord } from "@/lib/cal";
@@ -183,6 +183,8 @@ export interface MonthItem {
   tone: Tone;
   title?: string;
   onClick?: () => void;
+  /** shows a small delete (×) on the item; the page asks before deleting */
+  onDelete?: () => void;
 }
 
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -232,15 +234,25 @@ export function MonthGrid({ cursor, items, today, onAdd, empty }: { cursor: Date
                   </div>
                   <div className="space-y-1">
                     {shown.map((it) => {
-                      const cls = cn("block w-full truncate rounded px-1.5 py-0.5 text-left text-[11.5px] font-semibold leading-4", TONE[it.tone], it.onClick && "hover:brightness-95");
-                      return it.onClick ? (
-                        <button key={it.id} type="button" title={it.title ?? it.label} onClick={it.onClick} className={cls}>
+                      const cls = cn("block w-full truncate rounded px-1.5 py-0.5 text-left text-[11.5px] font-semibold leading-4", TONE[it.tone], it.onClick && "hover:brightness-95", it.onDelete && "pr-5");
+                      const chip = it.onClick ? (
+                        <button type="button" title={it.title ?? it.label} onClick={it.onClick} className={cls}>
                           {it.label}
                         </button>
                       ) : (
-                        <span key={it.id} title={it.title ?? it.label} className={cls}>
+                        <span title={it.title ?? it.label} className={cls}>
                           {it.label}
                         </span>
+                      );
+                      return it.onDelete ? (
+                        <div key={it.id} className="relative">
+                          {chip}
+                          <button type="button" aria-label={`Delete ${it.label}`} title="Delete" onClick={it.onDelete} className="absolute right-0.5 top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-full bg-white/70 text-[#7a1a10] hover:bg-bad hover:text-white">
+                            <X className="size-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div key={it.id}>{chip}</div>
                       );
                     })}
                     {list.length > 3 && (
@@ -375,6 +387,7 @@ export function Sheet({
   onEdit,
   onCommit,
   onRemove,
+  onRemoveMany,
   removeLabel,
   canEdit,
   loading,
@@ -387,6 +400,8 @@ export function Sheet({
   onEdit: (id: string, key: string, value: string | string[]) => void;
   onCommit: (id: string, key: string, value: string | string[]) => void;
   onRemove: (row: SheetRow) => void;
+  /** when given, rows get a tick box and a "Delete selected" bar appears; the page asks once and removes them all */
+  onRemoveMany?: (rows: SheetRow[]) => Promise<void> | void;
   removeLabel?: (row: SheetRow) => string;
   canEdit: boolean;
   loading?: boolean;
@@ -394,18 +409,63 @@ export function Sheet({
   addLabel?: string;
   onAdd?: () => void;
 }) {
+  const [sel, setSel] = useState<Set<string>>(() => new Set());
+  const [deleting, setDeleting] = useState(false);
+  const pick = canEdit && !!onRemoveMany;
+  // only rows still on screen count (a month change or a delete drops the rest)
+  const chosen = rows.filter((r) => sel.has(r.id));
+  const allOn = rows.length > 0 && chosen.length === rows.length;
+  const flip = (id: string) =>
+    setSel((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const deleteChosen = async () => {
+    if (!onRemoveMany || !chosen.length || deleting) return;
+    setDeleting(true);
+    try {
+      await onRemoveMany(chosen);
+    } finally {
+      setSel(new Set());
+      setDeleting(false);
+    }
+  };
+
   return (
+    <>
+      {pick && chosen.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-3 border-b-2 border-ink bg-brand-soft px-3 py-2 text-[13px]">
+          <span className="font-bold">{chosen.length} selected</span>
+          <button type="button" disabled={deleting} onClick={() => void deleteChosen()} className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border-2 border-ink bg-bad px-2.5 font-bold text-white shadow-[2px_2px_0_var(--ink)] disabled:opacity-60">
+            <Trash2 className="size-4" /> {deleting ? "Deleting…" : `Delete ${chosen.length} selected`}
+          </button>
+          {!allOn && rows.length > 1 && (
+            <button type="button" onClick={() => setSel(new Set(rows.map((r) => r.id)))} className="font-semibold text-brand hover:underline">
+              Select all {rows.length}
+            </button>
+          )}
+          <button type="button" onClick={() => setSel(new Set())} className="font-semibold text-muted hover:text-ink hover:underline">
+            Clear
+          </button>
+        </div>
+      )}
     <div className="max-h-[68vh] overflow-auto">
       <table className="w-max min-w-full border-collapse text-center">
         <thead className="sticky top-0 z-10">
           <tr className="bg-brand text-[12.5px] font-bold text-white">
-            <th className="sticky left-0 z-20 w-10 border border-white/25 bg-brand" />
+            <th className={cn("sticky left-0 z-20 border border-white/25 bg-brand", pick ? "w-16" : "w-10")}>
+              {pick && rows.length > 0 && (
+                <input type="checkbox" aria-label="Select all rows" title="Select all rows to delete several at once" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} className="size-4 cursor-pointer align-middle" />
+              )}
+            </th>
             {cols.map((c) => (
               <th key={c.key} className={cn("border border-white/25 px-2 py-2.5", c.width)}>
                 {c.label}
               </th>
             ))}
-            <th className="w-10 border border-white/25" />
+            <th className="sticky right-0 z-20 w-24 border border-white/25 bg-brand px-2 text-[12px]">{canEdit ? "Delete" : ""}</th>
           </tr>
         </thead>
         <tbody>
@@ -417,8 +477,11 @@ export function Sheet({
             </tr>
           )}
           {rows.map((r, idx) => (
-            <tr key={r.id} className="group odd:bg-surface even:bg-surface-2/50 hover:bg-brand-soft/50">
-              <td className="sticky left-0 z-[1] border border-line bg-surface-2 px-2 text-[11px] font-semibold text-muted">{idx + 1}</td>
+            <tr key={r.id} className={cn("group odd:bg-surface even:bg-surface-2/50 hover:bg-brand-soft/50", sel.has(r.id) && "!bg-brand-soft")}>
+              <td className="sticky left-0 z-[1] border border-line bg-surface-2 px-2 text-[11px] font-semibold text-muted">
+                {pick && <input type="checkbox" aria-label={`Select row ${idx + 1}`} checked={sel.has(r.id)} onChange={() => flip(r.id)} className="mr-1.5 size-4 cursor-pointer align-middle" />}
+                {idx + 1}
+              </td>
               {cols.map((c) => {
                 const v = r.values[c.key];
                 const editable = canEdit && (!r.readOnly || !!r.editableKeys?.includes(c.key)) && c.type !== "day" && c.type !== "static";
@@ -501,10 +564,10 @@ export function Sheet({
                   </td>
                 );
               })}
-              <td className="border border-line p-0 text-center">
+              <td className="sticky right-0 z-[1] border border-line bg-surface p-0 text-center">
                 {canEdit && (
-                  <button type="button" aria-label={removeLabel?.(r) ?? "Delete row"} title={removeLabel?.(r) ?? "Delete row"} onClick={() => onRemove(r)} className="p-2 text-muted opacity-0 hover:text-bad focus:opacity-100 group-hover:opacity-100">
-                    <Trash2 className="size-3.5" />
+                  <button type="button" aria-label={removeLabel?.(r) ?? "Delete row"} title={removeLabel?.(r) ?? "Delete row"} onClick={() => onRemove(r)} className="m-1 inline-flex items-center gap-1 rounded-[4px] border border-bad/40 px-2 py-1 text-[12px] font-semibold text-bad hover:bg-bad hover:text-white">
+                    <Trash2 className="size-3.5" /> Delete
                   </button>
                 )}
               </td>
@@ -530,6 +593,7 @@ export function Sheet({
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 

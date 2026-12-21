@@ -213,8 +213,20 @@ export default function FestivalsPage() {
     } else if (confirm("Delete this row?")) await custom.remove(r.id);
   };
 
+  const removeMany = async (list: SheetRow[]) => {
+    const feedRows = list.filter((r) => r.readOnly);
+    const own = list.filter((r) => !r.readOnly);
+    const parts = [own.length ? `delete ${own.length} of your own row${own.length === 1 ? "" : "s"}` : "", feedRows.length ? `remove ${feedRows.length} festival${feedRows.length === 1 ? "" : "s"} from the calendar (you can bring them back in Settings > Removed items)` : ""].filter(Boolean);
+    if (!confirm(`Really ${parts.join(" and ")}?`)) return;
+    await Promise.allSettled([
+      ...own.map((r) => custom.remove(r.id)),
+      ...feedRows.map((r) => hidden.add({ id: `fest:${r.id}`, label: `${String(r.values.name)} (${String(r.values.country)}, ${String(r.values.date)})`, kind: "festival" })),
+    ]);
+  };
+
   const items: MonthItem[] = rows.map((r) => ({
     id: r.id,
+    onDelete: canEdit ? () => void remove(r) : undefined,
     date: String(r.values.date),
     label: `${clean(String(r.values.name))}${r.readOnly ? ` · ${String(r.values.country)}` : ""}`,
     title: `${String(r.values.name)} — ${String(r.values.country)} (${String(r.values.kind)}) · post on ${fmtDay(String(r.values.postDate))}`,
@@ -308,6 +320,7 @@ export default function FestivalsPage() {
             onEdit={editCell}
             onCommit={(id, key, value) => void commitCell(id, key, value)}
             onRemove={(r) => void remove(r)}
+            onRemoveMany={removeMany}
             removeLabel={(r) => (r.readOnly ? "Remove from the calendar" : "Delete row")}
             onAdd={() => void add()}
             addLabel="Add your own date"

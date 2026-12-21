@@ -178,6 +178,15 @@ export default function PlanningCalendarPage() {
     await plan.remove(row.id);
   };
 
+  /** Several rows at once: one question, then planned rows are deleted and published posts are removed from the dashboard. */
+  const removeMany = async (list: SheetRow[]) => {
+    const posts = list.filter((r) => r.id.startsWith("post-"));
+    const planned = list.filter((r) => !r.id.startsWith("post-"));
+    const parts = [planned.length ? `delete ${planned.length} planned row${planned.length === 1 ? "" : "s"}` : "", posts.length ? `remove ${posts.length} published post${posts.length === 1 ? "" : "s"} from the whole dashboard (you can bring them back in Settings > Removed items)` : ""].filter(Boolean);
+    if (!confirm(`Really ${parts.join(" and ")}?`)) return;
+    await Promise.allSettled([...planned.map((r) => plan.remove(r.id)), ...posts.map((r) => hidePost(r.id.slice(5), String(r.values.topic)))]);
+  };
+
   const addMedium = async () => {
     const name = newMedium.trim();
     if (!name) return;
@@ -203,6 +212,7 @@ export default function PlanningCalendarPage() {
         title: `${String(r.values.topic)} — ${platforms.join(", ")} (${String(r.values.status)})${r.tone === "red" ? " · no post found" : ""}`,
         tone: r.readOnly ? "green" : r.tone ? r.tone : statusTone(String(r.values.status)) === "gray" ? platformTone(platforms[0] ?? "") : statusTone(String(r.values.status)),
         onClick: r.onOpen ?? (() => setView("sheet")),
+        onDelete: canEdit ? () => void remove(r) : undefined,
       };
     });
 
@@ -277,6 +287,7 @@ export default function PlanningCalendarPage() {
             onEdit={(id, key, value) => plan.edit(id, { [key]: value })}
             onCommit={(id, key, value) => plan.change(id, { [key]: value })}
             onRemove={(r) => void remove(r)}
+            onRemoveMany={removeMany}
             removeLabel={(r) => (r.id.startsWith("post-") ? "Remove this post from the dashboard" : "Delete planned row")}
             onAdd={() => void add()}
             addLabel={`Plan a post${tab !== ALL ? ` on ${tab}` : ""}`}
@@ -318,7 +329,7 @@ export default function PlanningCalendarPage() {
       )}
       {canEdit && <RemindersCard />}
       <p className="mt-3 text-xs text-muted">
-        Hover a row and press the bin to delete it. Removing a published post takes it out of every chart and total on the dashboard; Settings lists removed posts so they can be brought back.
+        Press Delete on a row to remove it, or tick several rows (the box at the top ticks them all) and press Delete selected. Removing a published post takes it out of every chart and total on the dashboard; Settings lists removed posts so they can be brought back.
       </p>
     </>
   );
