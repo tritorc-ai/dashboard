@@ -485,3 +485,46 @@ export function startAutomations() {
   setTimeout(tick, 90_000);
   setInterval(tick, 10 * 60_000).unref?.();
 }
+
+/* ------------------------------------------------------------------ planning calendar, sent by hand */
+
+export const CALENDAR_DAYS = [7, 14, 30, 60];
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+
+/** What the planning calendar has planned from today for `days` days (rows marked Published or without a topic are left out). */
+export async function calendarMail(days = 30, now = Date.now()): Promise<Pick<Mail, "subject" | "html"> & { posts: number }> {
+  const from = ist(now).day;
+  const to = shiftDay(from, Math.max(1, days) - 1);
+  const rows = (await readCal("plan"))
+    .filter((r) => text(r.date) >= from && text(r.date) <= to && text(r.status) !== "Published" && text(r.topic))
+    .sort((a, b) => text(a.date).localeCompare(text(b.date)));
+  const range = `${dayText(from, { day: "numeric", month: "short" })} to ${dayText(to, { day: "numeric", month: "short", year: "numeric" })}`;
+  const td = 'style="padding:9px 12px;border-bottom:1px solid #e5e7eb;vertical-align:top"';
+  const body = rows
+    .map((r) => {
+      const doc = /^https?:\/\//i.test(text(r.docLink)) ? text(r.docLink) : "";
+      return `<tr><td ${td}><b>${escHtml(dayText(text(r.date)))}</b></td><td ${td}>${escHtml(text(r.topic))}${doc ? ` <a href="${escHtml(doc)}" style="color:#2563eb">document</a>` : ""}</td><td ${td}>${escHtml(listOf(r.platforms).join(", ") || "-")}</td><td ${td}>${escHtml(text(r.format) || "-")}</td><td ${td}>${escHtml(text(r.status) || "-")}</td></tr>`;
+    })
+    .join("");
+  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;color:#111827;max-width:760px">
+<h2 style="margin:0 0 4px;font-size:18px">Planning calendar: what is planned</h2>
+<p style="margin:0 0 16px;color:#4b5563">${rows.length ? `${rows.length} post${rows.length === 1 ? "" : "s"} planned` : "Nothing planned"} for ${escHtml(range)} (posts already marked Published are left out).</p>
+${rows.length ? `<table style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr style="background:#f3f4f6;text-align:left"><th style="padding:8px 12px">Date</th><th style="padding:8px 12px">Post</th><th style="padding:8px 12px">Platform</th><th style="padding:8px 12px">Format</th><th style="padding:8px 12px">Status</th></tr></thead><tbody>${body}</tbody></table>` : ""}
+<p style="margin:18px 0 0"><a href="${baseUrl()}/calendar" style="color:#2563eb;font-weight:600">Open the planning calendar</a></p>
+<p style="margin:12px 0 0;font-size:12px;color:#6b7280">Sent by hand from the TRITORC social dashboard (Settings, Automations) to the addresses on the automation list.</p></div>`;
+  return { subject: `TRITORC planning calendar · ${rows.length} post${rows.length === 1 ? "" : "s"} planned, ${range}`, html, posts: rows.length };
+}
+
+/** Emails the planning calendar now to everyone on the automation list. */
+export async function sendCalendarNow(days: number): Promise<{ to: number; posts: number }> {
+  if (!CALENDAR_DAYS.includes(days)) throw new Error("Choose 7, 14, 30 or 60 days");
+  const s = await read();
+  const to = s.config.recipients.map((r) => r.email);
+  if (!to.length) throw new Error("Add at least one address to the list first");
+  const mail = await calendarMail(days);
+  await sendEmail({ to, subject: mail.subject, html: mail.html });
+  const at = new Date().toISOString();
+  s.log.push({ key: `calendar:${at}`, at, what: `Planning calendar · next ${days} days · ${mail.posts} post${mail.posts === 1 ? "" : "s"}`, to: to.length });
+  await write(s);
+  return { to: to.length, posts: mail.posts };
+}

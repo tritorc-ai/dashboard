@@ -44,7 +44,8 @@ export function AutomationsCard() {
   const [st, setSt] = useState<State | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [testKind, setTestKind] = useState<Kind>("monthly");
+  const [testKind, setTestKind] = useState<Kind | "calendar">("monthly");
+  const [calDays, setCalDays] = useState(30);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // the addresses of the posting reminders (Planning calendar), which can be copied or moved into this list
   const [rem, setRem] = useState<ReminderCfg | null>(null);
@@ -127,6 +128,23 @@ export function AutomationsCard() {
       }
     }
     setMsg({ ok: true, text: mode === "move" ? `Moved ${rem.recipients.length} address${rem.recipients.length === 1 ? "" : "es"} (${add.length} new here)` : `Copied: ${add.length} new address${add.length === 1 ? "" : "es"} added` });
+  }
+
+  async function sendCalendar() {
+    const n = st?.config.recipients.length ?? 0;
+    if (!confirm(`Email what the planning calendar has planned for the next ${calDays} days to all ${n} address${n === 1 ? "" : "es"} on this list now?`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/automations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "calendar", days: calDays }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Could not send the email");
+      setMsg({ ok: true, text: `Planning calendar emailed to ${j.to} address${j.to === 1 ? "" : "es"} (${j.posts} planned post${j.posts === 1 ? "" : "s"})` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not send the email" });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function test() {
@@ -268,18 +286,37 @@ export function AutomationsCard() {
                     <Eye className="size-3.5" /> {k.label}
                   </a>
                 ))}
+                <a href={`/api/automations/preview?kind=calendar&days=${calDays}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-brand hover:underline">
+                  <Eye className="size-3.5" /> Planning calendar
+                </a>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <select aria-label="Email to test" value={testKind} onChange={(e) => setTestKind(e.target.value as Kind)} className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
+                <select aria-label="Email to send" value={testKind} onChange={(e) => setTestKind(e.target.value as Kind | "calendar")} className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
                   {KINDS.map((k) => (
                     <option key={k.k} value={k.k}>
                       {k.label}
                     </option>
                   ))}
+                  <option value="calendar">Planning calendar (what is planned)</option>
                 </select>
-                <Button size="sm" onClick={() => void test()} disabled={busy || !c.recipients.some((r) => r[testKind]) || !st.mailReady}>
-                  <Send className="size-4" /> Send a test now
-                </Button>
+                {testKind === "calendar" ? (
+                  <>
+                    <select aria-label="How far ahead" value={calDays} onChange={(e) => setCalDays(Number(e.target.value))} className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
+                      {[7, 14, 30, 60].map((d) => (
+                        <option key={d} value={d}>
+                          Next {d} days
+                        </option>
+                      ))}
+                    </select>
+                    <Button size="sm" onClick={() => void sendCalendar()} disabled={busy || !c.recipients.length || !st.mailReady}>
+                      <Send className="size-4" /> Email it now
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" onClick={() => void test()} disabled={busy || !c.recipients.some((r) => r[testKind]) || !st.mailReady}>
+                    <Send className="size-4" /> Send a test now
+                  </Button>
+                )}
                 {!st.mailReady && <span className="text-xs text-bad">Brevo is not connected on this server (BREVO_API_KEY), so nothing can be sent.</span>}
               </div>
             </div>
