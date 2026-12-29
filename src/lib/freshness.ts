@@ -32,7 +32,8 @@ export function sourceStatuses(ds: Dataset, now: number): SourceStatus[] {
   const today = new Date(now).toISOString().slice(0, 10);
 
   // LinkedIn is exports only: its data ends on the last day of the newest export
-  const li = ds.accounts.filter((a) => a.platform === "LinkedIn");
+  // pages listed from a typed follower total alone (no export, so no posts) don't decide how fresh LinkedIn is
+  const li = ds.accounts.filter((a) => a.platform === "LinkedIn" && ds.posts.some((p) => p.accountId === a.id));
   if (li.length) {
     const lastFollow = new Map<string, string>();
     for (const f of ds.followers) if (!lastFollow.has(f.accountId) || f.date > lastFollow.get(f.accountId)!) lastFollow.set(f.accountId, f.date);

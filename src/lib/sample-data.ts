@@ -48,7 +48,7 @@ const ACCOUNTS: Account[] = [
   { id: "li-action", platform: "LinkedIn", name: "Tritorc in Action", url: "https://www.linkedin.com/showcase/tritorc-in-action/" },
   { id: "li-inc", platform: "LinkedIn", name: "Tritorc INC", url: "https://www.linkedin.com/showcase/tritorc-inc/" },
   { id: "li-precomtec", platform: "LinkedIn", name: "Precomtec", url: "https://www.linkedin.com/company/precomtec-asia-pte-ltd/" },
-  { id: "li-ozat", platform: "LinkedIn", name: "Ozat", url: "https://www.linkedin.com/company/ozat-2000-ug/" },
+  { id: "li-ozat", platform: "LinkedIn", name: "Ozat 2000 UG", url: "https://www.linkedin.com/company/ozat-2000-ug/" },
   { id: "ig-group", platform: "Instagram", name: "Tritorc Group", url: "https://www.instagram.com/tritorcgroup/" },
   { id: "fb-equip", platform: "Facebook", name: "Tritorc Equipments Pvt Ltd", url: "https://www.facebook.com/tritorcequipment/" },
   { id: "fb-group", platform: "Facebook", name: "Tritorc Group", url: "https://www.facebook.com/profile.php?id=61580668880212" },

@@ -55,7 +55,7 @@ const ACCOUNT_DEFS: Record<string, AccountDef> = {
   "li-action": { platform: "LinkedIn", name: "Tritorc in Action", url: "https://www.linkedin.com/showcase/tritorc-in-action/" },
   "li-inc": { platform: "LinkedIn", name: "Tritorc INC", url: "https://www.linkedin.com/showcase/tritorc-inc/" },
   "li-precomtec": { platform: "LinkedIn", name: "Precomtec", url: "https://www.linkedin.com/company/precomtec-asia-pte-ltd/" },
-  "li-ozat": { platform: "LinkedIn", name: "Ozat", url: "https://www.linkedin.com/company/ozat-2000-ug/" },
+  "li-ozat": { platform: "LinkedIn", name: "Ozat 2000 UG", url: "https://www.linkedin.com/company/ozat-2000-ug/" },
   "ig-group": { platform: "Instagram", name: "Tritorc Group", url: "https://www.instagram.com/tritorcgroup/" },
   "fb-group": { platform: "Facebook", name: "Tritorc Group", url: "https://www.facebook.com/profile.php?id=61580668880212" },
   "yt-main": { platform: "YouTube", name: "Tritorc Equipments", url: "https://www.youtube.com/@TritorcEquipments" },
@@ -502,6 +502,10 @@ export function loadFromExports(): Dataset | null {
   }
 
   if (!posts.length) return null;
+
+  // pages with only a follower total typed in Settings (no export yet, e.g. one we follow but don't admin, like Ozat):
+  // listed so posts can be planned and filtered for them; their analytics appear once an export is uploaded
+  for (const [id, c] of Object.entries(cfg)) if (ACCOUNT_DEFS[id] && typeof c?.followers === "number") used.add(id);
 
   // single-snapshot follower counts for accounts without a history
   for (const id of used) {

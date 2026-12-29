@@ -18,7 +18,7 @@ const LI_PAGES: [string, string][] = [
   ["in-action", "Tritorc in Action"],
   ["inc", "Tritorc INC"],
   ["precomtec", "Precomtec"],
-  ["ozat", "Ozat"],
+  ["ozat", "Ozat 2000 UG"],
 ];
 
 const CONNECTIONS = [
