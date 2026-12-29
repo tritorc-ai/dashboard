@@ -129,6 +129,27 @@ export function AutomationsCard() {
     setMsg({ ok: true, text: mode === "move" ? `Moved ${rem.recipients.length} address${rem.recipients.length === 1 ? "" : "es"} (${add.length} new here)` : `Copied: ${add.length} new address${add.length === 1 ? "" : "es"} added` });
   }
 
+  /** Put everyone on this list onto the daily posting reminders too (the planning calendar keeps its own list). */
+  async function toReminders() {
+    if (!st || !rem) return;
+    const have = new Set(rem.recipients.map((r) => r.email.toLowerCase()));
+    const add = st.config.recipients.filter((r) => !have.has(r.email.toLowerCase())).map((r) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email: r.email.toLowerCase() }));
+    if (!add.length) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/reminders", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...rem, recipients: [...rem.recipients, ...add] }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Could not update the posting reminders");
+      setRem(j.config);
+      setMsg({ ok: true, text: `${add.length} address${add.length === 1 ? "" : "es"} will now also get the daily posting reminders` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not update the posting reminders" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function sendCalendar() {
     const n = st?.config.recipients.length ?? 0;
     if (!confirm(`Email what the planning calendar has planned for the next ${calDays} days to all ${n} address${n === 1 ? "" : "es"} on this list now?`)) return;
@@ -249,6 +270,24 @@ export function AutomationsCard() {
                 </Button>
               </form>
             </div>
+            {rem &&
+              (() => {
+                const have = new Set(rem.recipients.map((r) => r.email.toLowerCase()));
+                const missing = c.recipients.filter((r) => !have.has(r.email.toLowerCase()));
+                return missing.length ? (
+                  <div className="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-[13px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                    <p className="font-semibold">
+                      {missing.length} address{missing.length === 1 ? " on this list does" : "es on this list do"} not get the daily posting reminders
+                    </p>
+                    <p className="mt-1">
+                      The posting reminders (what goes out today and tomorrow) have their own list on the planning calendar page. Not on it: {missing.map((r) => r.email).join(", ")}.
+                    </p>
+                    <Button size="sm" className="mt-2" disabled={busy} onClick={() => void toReminders()}>
+                      Send them the posting reminders too
+                    </Button>
+                  </div>
+                ) : null;
+              })()}
             {rem && rem.recipients.length > 0 && (
               <div className="rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
                 <p className={head}>Posting reminder addresses</p>
