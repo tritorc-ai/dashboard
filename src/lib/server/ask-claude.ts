@@ -356,7 +356,7 @@ const TOOLS = [
   },
   {
     name: "planning_calendar",
-    description: "What the team has planned to post (the planning calendar): date, topic, format, platforms and status, for a period. Also the content calendar (blogs, newsletters) when kind is content.",
+    description: "What the team has planned to post (the planning calendar): date, topic, format, platforms, accounts (the pages it is for) and status, for a period. Also the content calendar (blogs, newsletters) when kind is content.",
     input_schema: { type: "object", properties: { from: POST_FILTERS.from, to: POST_FILTERS.to, kind: { type: "string", enum: ["plan", "content"] } } },
   },
 ];
@@ -499,11 +499,12 @@ async function runTool(name: string, a: Args): Promise<unknown> {
     case "planning_calendar": {
       const { from, to } = period({ from: a.from, to: a.to ?? shiftDay(istDay(), 45) });
       const kind = str(a.kind) === "content" ? "content" : "plan";
+      const names = new Map(((await getDataset().catch(() => null))?.ds?.accounts ?? []).map((x) => [x.id, x.name]));
       const rows = (await readCal(kind))
         .filter((r) => String(r.date) >= from && String(r.date) <= to)
         .sort((x, y) => String(x.date).localeCompare(String(y.date)))
         .slice(0, 60)
-        .map((r) => (kind === "plan" ? { date: r.date, topic: trunc(String(r.topic), 120), format: r.format, platforms: r.platforms, status: r.status } : { date: r.date, type: r.type, title: trunc(String(r.title), 120), owner: r.owner, status: r.status }));
+        .map((r) => (kind === "plan" ? { date: r.date, topic: trunc(String(r.topic), 120), format: r.format, platforms: r.platforms, accounts: (Array.isArray(r.accounts) ? r.accounts : []).map((id) => names.get(id) ?? id), status: r.status } : { date: r.date, type: r.type, title: trunc(String(r.title), 120), owner: r.owner, status: r.status }));
       return { period: { from, to }, kind, rows };
     }
     default:

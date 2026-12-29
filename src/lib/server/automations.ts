@@ -498,18 +498,21 @@ export async function calendarMail(days = 30, now = Date.now()): Promise<Pick<Ma
   const rows = (await readCal("plan"))
     .filter((r) => text(r.date) >= from && text(r.date) <= to && text(r.status) !== "Published" && text(r.topic))
     .sort((a, b) => text(a.date).localeCompare(text(b.date)));
+  // account ids on a row ("li-main") are shown by page name
+  const names = new Map(((await teamDataset().catch(() => null))?.accounts ?? []).map((a) => [a.id, a.name]));
+  const acct = (r: CalRecord) => listOf(r.accounts).map((id) => names.get(id) ?? id).join(", ");
   const range = `${dayText(from, { day: "numeric", month: "short" })} to ${dayText(to, { day: "numeric", month: "short", year: "numeric" })}`;
   const td = 'style="padding:9px 12px;border-bottom:1px solid #e5e7eb;vertical-align:top"';
   const body = rows
     .map((r) => {
       const doc = /^https?:\/\//i.test(text(r.docLink)) ? text(r.docLink) : "";
-      return `<tr><td ${td}><b>${escHtml(dayText(text(r.date)))}</b></td><td ${td}>${escHtml(text(r.topic))}${doc ? ` <a href="${escHtml(doc)}" style="color:#2563eb">document</a>` : ""}</td><td ${td}>${escHtml(listOf(r.platforms).join(", ") || "-")}</td><td ${td}>${escHtml(text(r.format) || "-")}</td><td ${td}>${escHtml(text(r.status) || "-")}</td></tr>`;
+      return `<tr><td ${td}><b>${escHtml(dayText(text(r.date)))}</b></td><td ${td}>${escHtml(text(r.topic))}${doc ? ` <a href="${escHtml(doc)}" style="color:#2563eb">document</a>` : ""}</td><td ${td}>${escHtml(listOf(r.platforms).join(", ") || "-")}</td><td ${td}>${escHtml(acct(r) || "-")}</td><td ${td}>${escHtml(text(r.format) || "-")}</td><td ${td}>${escHtml(text(r.status) || "-")}</td></tr>`;
     })
     .join("");
   const html = `<div style="font-family:Segoe UI,Arial,sans-serif;color:#111827;max-width:760px">
 <h2 style="margin:0 0 4px;font-size:18px">Planning calendar: what is planned</h2>
 <p style="margin:0 0 16px;color:#4b5563">${rows.length ? `${rows.length} post${rows.length === 1 ? "" : "s"} planned` : "Nothing planned"} for ${escHtml(range)} (posts already marked Published are left out).</p>
-${rows.length ? `<table style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr style="background:#f3f4f6;text-align:left"><th style="padding:8px 12px">Date</th><th style="padding:8px 12px">Post</th><th style="padding:8px 12px">Platform</th><th style="padding:8px 12px">Format</th><th style="padding:8px 12px">Status</th></tr></thead><tbody>${body}</tbody></table>` : ""}
+${rows.length ? `<table style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr style="background:#f3f4f6;text-align:left"><th style="padding:8px 12px">Date</th><th style="padding:8px 12px">Post</th><th style="padding:8px 12px">Platform</th><th style="padding:8px 12px">Account</th><th style="padding:8px 12px">Format</th><th style="padding:8px 12px">Status</th></tr></thead><tbody>${body}</tbody></table>` : ""}
 <p style="margin:18px 0 0"><a href="${baseUrl()}/calendar" style="color:#2563eb;font-weight:600">Open the planning calendar</a></p>
 <p style="margin:12px 0 0;font-size:12px;color:#6b7280">Sent by hand from the TRITORC social dashboard (Settings, Automations) to the addresses on the automation list.</p></div>`;
   return { subject: `TRITORC planning calendar · ${rows.length} post${rows.length === 1 ? "" : "s"} planned, ${range}`, html, posts: rows.length };

@@ -274,7 +274,7 @@ export function MonthGrid({ cursor, items, today, onAdd, empty }: { cursor: Date
 
 /* ------------------------------------------------------------------ multi-select dropdown (platforms) */
 
-export function MultiSelect({ value, options, onChange, label, disabled, compactLabel }: { value: string[]; options: string[]; onChange: (v: string[]) => void; label: string; disabled?: boolean; /** when given, the button shows this text instead of a pill per choice (for long lists, like countries) */ compactLabel?: (v: string[]) => string }) {
+export function MultiSelect({ value, options, onChange, label, disabled, compactLabel, labels, toneOf }: { value: string[]; options: string[]; onChange: (v: string[]) => void; label: string; disabled?: boolean; /** when given, the button shows this text instead of a pill per choice (for long lists, like countries) */ compactLabel?: (v: string[]) => string; /** text shown for a stored value (e.g. an account id shown as its page name) */ labels?: Record<string, string>; /** pill colour for a stored value (defaults to its platform colour) */ toneOf?: (v: string) => Tone }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState({ left: 0, top: 0 });
@@ -324,8 +324,8 @@ export function MultiSelect({ value, options, onChange, label, disabled, compact
         ) : value.length ? (
           <span className="flex flex-wrap justify-center gap-1">
             {value.map((v) => (
-              <Pill key={v} tone={platformTone(v)}>
-                {v}
+              <Pill key={v} tone={toneOf ? toneOf(v) : platformTone(v)}>
+                {labels?.[v] ?? v}
               </Pill>
             ))}
           </span>
@@ -340,7 +340,7 @@ export function MultiSelect({ value, options, onChange, label, disabled, compact
             {all.map((o) => (
               <label key={o} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] hover:bg-surface-2">
                 <input type="checkbox" checked={value.includes(o)} onChange={() => flip(o)} />
-                <span>{o}</span>
+                <span>{labels?.[o] ?? o}</span>
               </label>
             ))}
           </div>,
@@ -358,6 +358,10 @@ export interface Column {
   width: string;
   type: "date" | "day" | "text" | "long" | "select" | "status" | "multi" | "link" | "static" | "action";
   options?: string[];
+  /** text shown for a stored option value ("multi" columns), e.g. an account id shown as the page name */
+  labels?: Record<string, string>;
+  /** pill colour for a stored option value ("multi" columns) */
+  toneOf?: (v: string) => Tone;
   placeholder?: string;
   align?: "left" | "center";
 }
@@ -511,7 +515,7 @@ export function Sheet({
                   let body: ReactNode = asText(v);
                   if (c.type === "date") body = fmtDay(asText(v));
                   else if (c.type === "status") body = asText(v) ? <Pill tone={r.tone ?? statusTone(asText(v))}>{asText(v)}</Pill> : null;
-                  else if (c.type === "multi") body = (Array.isArray(v) ? v : []).map((p) => <Pill key={p} tone={platformTone(p)} className="m-0.5">{p}</Pill>);
+                  else if (c.type === "multi") body = (Array.isArray(v) ? v : []).map((p) => <Pill key={p} tone={c.toneOf ? c.toneOf(p) : platformTone(p)} className="m-0.5">{c.labels?.[p] ?? p}</Pill>);
                   else if (c.type === "link") body = asText(v) ? <a href={asText(v)} target="_blank" rel="noreferrer" className="font-semibold text-brand underline">Link</a> : null;
                   else if (c.key === r.openKey && r.onOpen) body = <button type="button" onClick={r.onOpen} className="max-w-[26rem] truncate text-left hover:text-brand hover:underline" title={asText(v)}>{asText(v) || "(no caption)"}</button>;
                   return (
@@ -526,7 +530,7 @@ export function Sheet({
                 if (c.type === "multi") {
                   return (
                     <td key={c.key} className={td}>
-                      <MultiSelect label={c.label} options={c.options ?? []} value={Array.isArray(v) ? v : []} onChange={(nv) => onCommit(r.id, c.key, nv)} />
+                      <MultiSelect label={c.label} options={c.options ?? []} labels={c.labels} toneOf={c.toneOf} value={Array.isArray(v) ? v : []} onChange={(nv) => onCommit(r.id, c.key, nv)} />
                     </td>
                   );
                 }

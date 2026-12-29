@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Button, PageHeader } from "@/components/ui";
 import { PageLoading } from "@/components/loading";
@@ -18,11 +18,12 @@ import { cn } from "@/lib/cn";
 
 const ALL = "All";
 const META_TAB = "Meta";
+const SHORT: Record<string, string> = { LinkedIn: "LI", Instagram: "IG", Facebook: "FB", YouTube: "YT" };
 const arr = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v] : []);
 const inTab = (platforms: string[], tab: string) => tab === ALL || (tab === META_TAB ? platforms.some((p) => META.includes(p)) : platforms.includes(tab));
 
 export default function PlanningCalendarPage() {
-  const { ds, d } = useDashboard();
+  const { ds, d, filters } = useDashboard();
   const { planned, removePlanned, hidePost } = useData();
   const drawer = usePostDrawer();
   const plan = useCal("plan");
@@ -42,6 +43,23 @@ export default function PlanningCalendarPage() {
   const custom = useMemo(() => (media.rows ?? []).map((r) => ({ id: r.id, name: String(r.name) })), [media.rows]);
   const platformOptions = useMemo(() => [...BASE_MEDIA, ...custom.map((c) => c.name)], [custom]);
   const tabs = useMemo(() => [ALL, "LinkedIn", META_TAB, "YouTube", "WhatsApp channel", ...custom.map((c) => c.name)], [custom]);
+
+  // accounts a post can be planned for (the pages the dashboard tracks), shown by name; the top Account / Platform filters apply to planned rows too
+  const acctById = useMemo(() => new Map((ds?.accounts ?? []).map((a) => [a.id, a])), [ds]);
+  const acctLabels = useMemo(() => Object.fromEntries((ds?.accounts ?? []).map((a) => [a.id, `${a.name} · ${SHORT[a.platform] ?? a.platform}`])), [ds]);
+  const acctOptions = useMemo(() => {
+    const list = (ds?.accounts ?? []).filter((a) => filters.platform === "all" || a.platform === filters.platform);
+    return [...list].sort((a, b) => a.platform.localeCompare(b.platform) || a.name.localeCompare(b.name)).map((a) => a.id);
+  }, [ds, filters.platform]);
+  const planShown = useCallback(
+    (platforms: string[], accounts: string[]) => {
+      if (filters.account !== "all") return accounts.includes(filters.account);
+      if (filters.platform !== "all") return platforms.includes(filters.platform) || accounts.some((id) => acctById.get(id)?.platform === filters.platform);
+      return true;
+    },
+    [filters.account, filters.platform, acctById],
+  );
+  const filterName = filters.account !== "all" ? acctById.get(filters.account)?.name ?? null : filters.platform !== "all" ? filters.platform : null;
 
   // plans that were kept in this browser before the calendar was shared: move them over once
   const moved = useRef(false);
@@ -81,6 +99,7 @@ export default function PlanningCalendarPage() {
           topic: p.caption.replace(/\s+/g, " ").trim(),
           format: p.format,
           platforms,
+          accounts: [p.accountId],
           status: "Published",
           engagements: String(fmtNum((p.likes || 0) + (p.comments || 0) + (p.shares || 0) + (p.saves || 0))),
           docLink: "",
@@ -92,7 +111,8 @@ export default function PlanningCalendarPage() {
       const date = String(r.date ?? "");
       if (date && !date.startsWith(month)) continue;
       const platforms = arr(r.platforms);
-      if (!inTab(platforms, tab)) continue;
+      const accounts = arr(r.accounts);
+      if (!inTab(platforms, tab) || !planShown(platforms, accounts)) continue;
       const m = matches.get(r.id);
       const posted = m?.posts ?? [];
       out.push({
@@ -107,6 +127,7 @@ export default function PlanningCalendarPage() {
           topic: String(r.topic ?? ""),
           format: String(r.format ?? ""),
           platforms,
+          accounts,
           status: String(r.status ?? ""),
           engagements: posted.length ? String(fmtNum(sum(posted, engagements))) : m?.missed ? "No post found" : "",
           docLink: String(r.docLink ?? ""),
@@ -123,16 +144,16 @@ export default function PlanningCalendarPage() {
       }
     }
     return out.sort((a, b) => a.date.localeCompare(b.date) || (a.readOnly ? 1 : 0) - (b.readOnly ? 1 : 0));
-  }, [d, plan.rows, month, tab, empty, cursor, todayKey, drawer, matches, linked]);
+  }, [d, plan.rows, month, tab, empty, cursor, todayKey, drawer, matches, linked, planShown]);
 
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     const all: string[][] = [];
     for (const p of d?.matching ?? []) if (p.publishedAt.startsWith(month) && !linked.has(p.id)) all.push([p.platform]);
-    for (const r of plan.rows ?? []) if (!r.date || String(r.date).startsWith(month)) all.push(arr(r.platforms));
+    for (const r of plan.rows ?? []) if ((!r.date || String(r.date).startsWith(month)) && planShown(arr(r.platforms), arr(r.accounts))) all.push(arr(r.platforms));
     for (const t of tabs) m.set(t, all.filter((p) => inTab(p, t)).length);
     return m;
-  }, [d, plan.rows, month, tabs, linked]);
+  }, [d, plan.rows, month, tabs, linked, planShown]);
 
   if (!ds || !d) return <PageLoading />;
 
@@ -142,6 +163,7 @@ export default function PlanningCalendarPage() {
     { key: "topic", label: "Topic", width: "w-96", type: "long", placeholder: "Idea or title" },
     { key: "format", label: "Format", width: "w-44", type: "select", options: PLAN_FORMATS },
     { key: "platforms", label: "Platform", width: "w-64", type: "multi", options: platformOptions },
+    { key: "accounts", label: "Account", width: "w-64", type: "multi", options: acctOptions, labels: acctLabels, toneOf: (id) => platformTone(acctById.get(id)?.platform ?? "") },
     { key: "status", label: "Status", width: "w-36", type: "status", options: PLAN_STATUS },
     { key: "engagements", label: "Engagements", width: "w-32", type: "static" },
     { key: "docLink", label: "Document link", width: "w-44", type: "link" },
@@ -153,11 +175,14 @@ export default function PlanningCalendarPage() {
     setAdding(true);
     try {
       const inThis = todayKey.startsWith(month);
+      // with an account picked in the top filter, the new post is for that account (and its platform)
+      const acct = filters.account !== "all" ? acctById.get(filters.account) : undefined;
       await plan.add({
         date: date ?? (inThis ? todayKey : `${month}-01`),
         topic: "",
         format: "",
-        platforms: tab === META_TAB ? META : tab !== ALL ? [tab] : ["LinkedIn"],
+        platforms: acct ? [acct.platform] : tab === META_TAB ? META : tab !== ALL ? [tab] : filters.platform !== "all" ? [filters.platform] : ["LinkedIn"],
+        accounts: acct ? [acct.id] : [],
         status: "Planned",
       });
     } catch {
@@ -165,6 +190,22 @@ export default function PlanningCalendarPage() {
     } finally {
       setAdding(false);
     }
+  };
+
+  /** Picking an account also ticks its platform, so the row shows on that platform's sheet and in reminders. */
+  const commit = (id: string, key: string, value: string | string[]) => {
+    if (key === "accounts" && Array.isArray(value)) {
+      const cur = arr(plan.rows?.find((r) => r.id === id)?.platforms);
+      const add = value.map((a) => acctById.get(a)?.platform).filter((p): p is NonNullable<typeof p> => !!p && !cur.includes(p));
+      return plan.change(id, add.length ? { accounts: value, platforms: [...cur, ...new Set(add)] } : { accounts: value });
+    }
+    return plan.change(id, { [key]: value });
+  };
+
+  /** Account names in an imported sheet ("Tritorc (Main)", "Ozat · LinkedIn" or an id) become account ids. */
+  const accountIds = (names: string[]) => {
+    const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    return names.map((n) => (acctById.has(n) ? n : ds?.accounts.find((a) => [a.name, acctLabels[a.id], `${a.name} ${a.platform}`].some((x) => norm(x) === norm(n)))?.id)).filter((x): x is string => !!x);
   };
 
   const remove = async (row: SheetRow) => {
@@ -220,8 +261,8 @@ export default function PlanningCalendarPage() {
     downloadCsv(
       `tritorc-planning-calendar-${month}.csv`,
       toCsv(
-        ["Date", "Day", "Topic", "Format", "Platform", "Status", "Engagements", "Document link", "Reference links"],
-        rows.map((r) => [String(r.values.date), weekdayLong(String(r.values.date)), String(r.values.topic), String(r.values.format), arr(r.values.platforms).join(", "), String(r.values.status), String(r.values.engagements), String(r.values.docLink), String(r.values.refLink)]),
+        ["Date", "Day", "Topic", "Format", "Platform", "Account", "Status", "Engagements", "Document link", "Reference links"],
+        rows.map((r) => [String(r.values.date), weekdayLong(String(r.values.date)), String(r.values.topic), String(r.values.format), arr(r.values.platforms).join(", "), arr(r.values.accounts).map((a) => acctById.get(a)?.name ?? a).join(", "), String(r.values.status), String(r.values.engagements), String(r.values.docLink), String(r.values.refLink)]),
       ),
     );
 
@@ -247,12 +288,17 @@ export default function PlanningCalendarPage() {
                   { key: "topic", label: "Topic", aliases: ["Idea", "Title"], example: "Torque wrench safety tips" },
                   { key: "format", label: "Format", example: "Carousel" },
                   { key: "platforms", label: "Platform", aliases: ["Platforms", "Medium"], multi: true, example: "Instagram, Facebook" },
+                  { key: "accounts", label: "Account", aliases: ["Accounts", "Page"], multi: true, example: "Tritorc (Main)" },
                   { key: "status", label: "Status", example: "Planned" },
                   { key: "docLink", label: "Document link", aliases: ["Doc link"], example: "https://docs.google.com/..." },
                   { key: "refLink", label: "Reference links", aliases: ["Reference link", "Reference"], example: "https://..." },
                 ]}
                 onRows={async (list) => {
-                  for (const r of list) await plan.add({ ...r, status: r.status || "Planned", platforms: (r.platforms as string[]).length ? r.platforms : ["LinkedIn"] });
+                  for (const r of list) {
+                    const accounts = accountIds((r.accounts as string[] | undefined) ?? []);
+                    const fromAccounts = [...new Set(accounts.map((a) => acctById.get(a)?.platform).filter((p): p is NonNullable<typeof p> => !!p))];
+                    await plan.add({ ...r, accounts, status: r.status || "Planned", platforms: (r.platforms as string[]).length ? r.platforms : fromAccounts.length ? fromAccounts : ["LinkedIn"] });
+                  }
                 }}
               />
             )}
@@ -268,6 +314,11 @@ export default function PlanningCalendarPage() {
         }
       />
       <FestivalStrip />
+      {filterName && (
+        <p className="mb-3 rounded-[4px] border-2 border-ink bg-brand-soft/50 px-3 py-2 text-[13px]">
+          Showing only <b>{filterName}</b>: its published posts and the plans marked for it in the Account column. Set the Account filter at the top to All accounts to see every plan.
+        </p>
+      )}
       {(plan.err || media.err) && (
         <p role="alert" className="mb-3 text-sm text-bad">
           {plan.err || media.err}
@@ -285,7 +336,7 @@ export default function PlanningCalendarPage() {
             loading={plan.rows === null}
             empty={`Nothing in ${cursor.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" })} for this sheet. Press Plan a post to start.`}
             onEdit={(id, key, value) => plan.edit(id, { [key]: value })}
-            onCommit={(id, key, value) => plan.change(id, { [key]: value })}
+            onCommit={commit}
             onRemove={(r) => void remove(r)}
             onRemoveMany={removeMany}
             removeLabel={(r) => (r.id.startsWith("post-") ? "Remove this post from the dashboard" : "Delete planned row")}

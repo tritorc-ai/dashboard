@@ -10,7 +10,8 @@ export interface CalRecord {
 export const CAL_FIELDS: Record<CalKind, string[]> = {
   // "source" marks a plan row created from another calendar (e.g. "festival:<id>"), so it is not added twice
   // "postIds" are the live posts the server matched to the row when it marked it Published (src/lib/plan-match.ts)
-  plan: ["date", "topic", "format", "platforms", "status", "docLink", "refLink", "source", "postIds"],
+  // "accounts" are the dashboard account ids the post is for (li-main, li-ozat, …), so the Account filter shows only that page's plans
+  plan: ["date", "topic", "format", "platforms", "accounts", "status", "docLink", "refLink", "source", "postIds"],
   content: ["date", "type", "title", "owner", "status", "link", "notes"],
   // "postDate" is the day to post for a festival; when empty it is the festival date minus the chosen lead time
   festival: ["date", "name", "country", "kind", "note", "postDate"],
