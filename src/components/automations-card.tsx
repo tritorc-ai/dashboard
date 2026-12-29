@@ -5,6 +5,7 @@ import { Eye, Send, Workflow, X } from "lucide-react";
 import { Button, Card, CardHeader } from "@/components/ui";
 import { COUNTRIES, DEFAULT_COUNTRIES } from "@/lib/cal";
 import { cn } from "@/lib/cn";
+import { extractEmails } from "@/lib/emails";
 
 type Kind = "monthly";
 interface Recipient {
@@ -33,7 +34,6 @@ interface State {
   mailReady: boolean;
 }
 
-const EMAIL = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
 const KINDS: { k: Kind; label: string }[] = [
   { k: "monthly", label: "Monthly report" },
 ];
@@ -94,12 +94,11 @@ export function AutomationsCard() {
 
   async function addEmails() {
     if (!st) return;
-    const parts = draft.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-    if (!parts.length) return;
-    const bad = parts.find((p) => !EMAIL.test(p));
-    if (bad) return setMsg({ ok: false, text: `“${bad}” is not a valid email address` });
-    const have = new Set(st.config.recipients.map((r) => r.email));
-    const add = [...new Set(parts)].filter((p) => !have.has(p)).map((email) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email, monthly: true, weekly: false, alerts: false }));
+    if (!draft.trim()) return;
+    const parts = extractEmails(draft);
+    if (!parts.length) return setMsg({ ok: false, text: "No email address found in what you typed" });
+    const have = new Set(st.config.recipients.map((r) => r.email.toLowerCase()));
+    const add = parts.filter((p) => !have.has(p)).map((email) => ({ id: "r" + Math.random().toString(36).slice(2, 8), email, monthly: true, weekly: false, alerts: false }));
     if (await save({ ...st.config, recipients: [...st.config.recipients, ...add] })) {
       setDraft("");
       setMsg({ ok: true, text: add.length ? `Added ${add.length} address${add.length === 1 ? "" : "es"}` : "Already on the list" });
@@ -241,7 +240,7 @@ export function AutomationsCard() {
                   onChange={(e) => setDraft(e.target.value)}
                   type="text"
                   inputMode="email"
-                  placeholder="name@tritorc.com (several can be separated by commas)"
+                  placeholder="name@tritorc.com (paste several at once, even straight from Outlook)"
                   aria-label="Email address to add"
                   className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-[13px] outline-none focus:border-brand"
                 />
