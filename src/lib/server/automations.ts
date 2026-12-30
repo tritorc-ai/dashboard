@@ -24,7 +24,7 @@ import { timingAlerts } from "./content-alerts";
  * The things the dashboard does by itself, checked every 10 minutes:
  *  - marks planning-calendar rows Published once their post shows up in the live data (and notes rows that never went out)
  *  - adds an "Idea" row to the planning calendar two weeks before each festival
- *  - emails last month's report on the 1st (10 am India time), a digest on Mondays (9 am) and new alerts (9 am to 7 pm)
+ *  - emails last month's report and, if scheduled, the planning calendar, on the day and time set under Settings > Automations > Schedule
  * Emails only go to the people listed under Settings > Automations, each choosing which ones they get.
  * Settings and the send log live in MongoDB when configured, else in data/automations.json (git-ignored).
  */
@@ -35,11 +35,32 @@ export interface AutoRecipient {
   weekly: boolean;
   alerts: boolean;
 }
+/** When an email goes out (India time). The checker runs every 10 minutes, so it arrives within 10 minutes of this. */
+export type Frequency = "off" | "daily" | "weekly" | "monthly";
+export interface Schedule {
+  frequency: Frequency;
+  /** weekly: 0 = Sunday ... 6 = Saturday */
+  weekday: number;
+  /** monthly: day of the month, 1-28 (so every month has it) */
+  day: number;
+  hour: number;
+  minute: number;
+  /** when this schedule was last changed: a time that had already passed then is not sent */
+  since?: string;
+}
+export interface CalendarSchedule extends Schedule {
+  /** how many days ahead the email lists */
+  days: number;
+}
 export interface AutoConfig {
   recipients: AutoRecipient[];
   autoPublish: boolean;
   festivalIdeas: boolean;
   festivalCountries: string[];
+  /** the monthly report: "monthly" or "off" only */
+  reportSchedule: Schedule;
+  /** the planning calendar email, sent by itself (off unless someone turns it on) */
+  calendarSchedule: CalendarSchedule;
 }
 export type MailKind = "monthly" | "weekly" | "alerts";
 export interface AutoLogEntry {
@@ -73,7 +94,28 @@ const ALERT_COOLDOWN = 3 * 86_400_000;
 /** rows older than this are left alone (history the team never updated) */
 const PUBLISH_LOOKBACK = 45;
 
-const DEFAULT_CONFIG: AutoConfig = { recipients: [], autoPublish: true, festivalIdeas: true, festivalCountries: ["IN"] };
+const DEFAULT_REPORT: Schedule = { frequency: "monthly", weekday: 1, day: 1, hour: MONTHLY_HOUR, minute: 0 };
+const DEFAULT_CAL: CalendarSchedule = { frequency: "off", weekday: 1, day: 1, hour: 9, minute: 0, days: 7 };
+const DEFAULT_CONFIG: AutoConfig = { recipients: [], autoPublish: true, festivalIdeas: true, festivalCountries: ["IN"], reportSchedule: DEFAULT_REPORT, calendarSchedule: DEFAULT_CAL };
+export const MINUTES = [0, 15, 30, 45];
+
+const int = (v: unknown, lo: number, hi: number, dflt: number) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= lo && n <= hi ? n : dflt;
+};
+function cleanSchedule<T extends Schedule>(input: Partial<T> | undefined, dflt: T, allowed: Frequency[]): Schedule {
+  const f = allowed.includes(input?.frequency as Frequency) ? (input!.frequency as Frequency) : dflt.frequency;
+  const minute = Number(input?.minute);
+  return {
+    frequency: f,
+    weekday: int(input?.weekday, 0, 6, dflt.weekday),
+    day: int(input?.day, 1, 28, dflt.day),
+    hour: int(input?.hour, 0, 23, dflt.hour),
+    minute: MINUTES.includes(minute) ? minute : dflt.minute,
+    ...(typeof input?.since === "string" && !Number.isNaN(Date.parse(input.since)) ? { since: input.since } : {}),
+  };
+}
+const sameTiming = (a: Schedule, b: Schedule) => a.frequency === b.frequency && a.weekday === b.weekday && a.day === b.day && a.hour === b.hour && a.minute === b.minute;
 const KEY = "automations";
 const file = () => path.join(process.cwd(), "data", "automations.json");
 export const baseUrl = () => (process.env.DASHBOARD_URL?.trim() || "https://social.tritorc.com").replace(/\/+$/, "");
@@ -97,7 +139,15 @@ export function cleanConfig(input: Partial<AutoConfig> | undefined): AutoConfig 
     if (recipients.length >= MAX_RECIPIENTS) break;
   }
   const countries = Array.isArray(input?.festivalCountries) ? [...new Set(input.festivalCountries.map(String).filter((c) => c in COUNTRIES))] : DEFAULT_CONFIG.festivalCountries;
-  return { recipients, autoPublish: input?.autoPublish !== false, festivalIdeas: input?.festivalIdeas !== false, festivalCountries: countries };
+  const cal = input?.calendarSchedule;
+  return {
+    recipients,
+    autoPublish: input?.autoPublish !== false,
+    festivalIdeas: input?.festivalIdeas !== false,
+    festivalCountries: countries,
+    reportSchedule: cleanSchedule(input?.reportSchedule, DEFAULT_REPORT, ["off", "monthly"]),
+    calendarSchedule: { ...cleanSchedule(cal, DEFAULT_CAL, ["off", "daily", "weekly", "monthly"]), days: CALENDAR_DAYS.includes(Number(cal?.days)) ? Number(cal?.days) : DEFAULT_CAL.days },
+  };
 }
 
 async function read(): Promise<Stored> {
@@ -139,7 +189,14 @@ async function saveJob(s: Stored) {
 export const readAutomations = read;
 export async function saveAutomationConfig(input: Partial<AutoConfig>): Promise<AutoConfig> {
   const s = await read();
-  s.config = cleanConfig(input);
+  const next = cleanConfig(input);
+  const now = new Date().toISOString();
+  // keep "since" from the stored copy (a client cannot move it); a changed timing starts counting from now
+  next.reportSchedule = { ...next.reportSchedule, since: sameTiming(next.reportSchedule, s.config.reportSchedule) ? s.config.reportSchedule.since : now };
+  next.calendarSchedule = { ...next.calendarSchedule, since: sameTiming(next.calendarSchedule, s.config.calendarSchedule) ? s.config.calendarSchedule.since : now };
+  if (!next.reportSchedule.since) delete next.reportSchedule.since;
+  if (!next.calendarSchedule.since) delete next.calendarSchedule.since;
+  s.config = next;
   await write(s);
   return s.config;
 }
@@ -151,6 +208,61 @@ function ist(now = Date.now()) {
   const d = new Date(now + IST_MS);
   return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), weekday: d.getUTCDay(), dom: d.getUTCDate() };
 }
+
+/* ------------------------------------------------------------------ schedules (India time) */
+
+/** The India-time wall clock "day hh:mm" as a real instant. */
+const istAt = (day: string, hour: number, minute: number) => Date.parse(`${day}T00:00:00Z`) - IST_MS + (hour * 60 + minute) * 60_000;
+function monthDay(day: string, add: number, dom: number) {
+  const [y, m] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + add, dom)).toISOString().slice(0, 10);
+}
+/** The latest time the schedule fired at or before now (null when it is off). */
+export function lastRun(sc: Schedule, now = Date.now()): number | null {
+  if (sc.frequency === "off") return null;
+  const t = ist(now);
+  let at: number;
+  if (sc.frequency === "daily") {
+    at = istAt(t.day, sc.hour, sc.minute);
+    if (at > now) at -= 86_400_000;
+  } else if (sc.frequency === "weekly") {
+    at = istAt(shiftDay(t.day, -((t.weekday - sc.weekday + 7) % 7)), sc.hour, sc.minute);
+    if (at > now) at -= 7 * 86_400_000;
+  } else {
+    at = istAt(monthDay(t.day, 0, sc.day), sc.hour, sc.minute);
+    if (at > now) at = istAt(monthDay(t.day, -1, sc.day), sc.hour, sc.minute);
+  }
+  return at;
+}
+/** The next time the schedule fires after now. */
+export function nextRun(sc: Schedule, now = Date.now()): number | null {
+  const last = lastRun(sc, now);
+  if (last == null) return null;
+  if (sc.frequency === "daily") return last + 86_400_000;
+  if (sc.frequency === "weekly") return last + 7 * 86_400_000;
+  const d = ist(last).day;
+  return istAt(monthDay(d, 1, sc.day), sc.hour, sc.minute);
+}
+/** True when the run at `at` should still go out now: not too late, and not from before the schedule was set. */
+const due = (sc: Schedule, at: number | null, now: number): at is number => at != null && now - at < CATCH_UP[sc.frequency] && !(sc.since && at < Date.parse(sc.since));
+/** How late a run may still go out (after a restart or an outage), so a missed one is not sent days later. */
+const CATCH_UP: Record<Frequency, number> = { off: 0, daily: 6 * 3600_000, weekly: 2 * 86_400_000, monthly: 3 * 86_400_000 };
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const clock = (h: number, m: number) => `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
+export function scheduleText(sc: Schedule): string {
+  if (sc.frequency === "off") return "off";
+  const at = clock(sc.hour, sc.minute);
+  if (sc.frequency === "daily") return `every day at ${at}`;
+  if (sc.frequency === "weekly") return `every ${WEEKDAYS[sc.weekday]} at ${at}`;
+  return `on the ${ordinal(sc.day)} of every month at ${at}`;
+}
+const whenText = (ms: number | null) => {
+  if (ms == null) return "";
+  const t = ist(ms);
+  const d = new Date(ms + IST_MS);
+  return `${dayText(t.day)}, ${clock(t.hour, d.getUTCMinutes())}`;
+};
 const dayText = (day: string, o: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { ...o, timeZone: "UTC" });
 /** "25-Dec-26", as the calendars write it */
 const shortDate = (day: string) => dayText(day, { day: "numeric", month: "short", year: "2-digit" }).replace(/ /g, "-");
@@ -377,9 +489,10 @@ export async function runAutomations(now = Date.now()): Promise<void> {
     if (!mailReady()) return;
     const sentKey = (k: string) => s.log.some((l) => l.key === k && !l.test);
 
-    // the 1st at 10 am (the 2nd and 3rd catch up after a restart or an outage)
-    if (recipientsFor(s.config, "monthly").length && ((t.dom === 1 && t.hour >= MONTHLY_HOUR) || t.dom === 2 || t.dom === 3)) {
-      const mail = monthlyMail(ds, now);
+    // the monthly report, on the day and time set under Schedule (caught up for 3 days after a restart or an outage)
+    const reportAt = lastRun(s.config.reportSchedule, now);
+    if (recipientsFor(s.config, "monthly").length && due(s.config.reportSchedule, reportAt, now)) {
+      const mail = monthlyMail(ds, reportAt);
       if (!sentKey(mail.key)) {
         if (!mail.worth) {
           s.log.push({ key: mail.key, at: new Date(now).toISOString(), what: `Monthly report · ${mail.label}`, to: 0, skipped: "no posts that month" });
@@ -391,6 +504,25 @@ export async function runAutomations(now = Date.now()): Promise<void> {
           } catch (e) {
             console.error("[automations] monthly report:", e instanceof Error ? e.message : e);
           }
+        }
+      }
+    }
+
+    // the planning calendar email, if it is scheduled
+    const calAt = lastRun(s.config.calendarSchedule, now);
+    if (s.config.recipients.length && due(s.config.calendarSchedule, calAt, now)) {
+      const key = `calendar-auto:${new Date(calAt).toISOString().slice(0, 16)}`;
+      if (!sentKey(key)) {
+        try {
+          const days = s.config.calendarSchedule.days;
+          const mail = await calendarMail(days, now, true);
+          const to = s.config.recipients.map((r) => r.email);
+          await sendEmail({ to, subject: mail.subject, html: mail.html });
+          s.log.push({ key, at: new Date(now).toISOString(), what: `Planning calendar (scheduled) · next ${days} days · ${mail.posts} post${mail.posts === 1 ? "" : "s"}`, to: to.length });
+          await saveJob(s);
+          events.push({ kind: "report", text: `Planning calendar emailed to ${people(to.length)} (scheduled)`, href: "/calendar" });
+        } catch (e) {
+          console.error("[automations] calendar email:", e instanceof Error ? e.message : e);
         }
       }
     }
@@ -442,14 +574,14 @@ const nextText = (day: string, hour: number) => `${dayText(day)}, ${hour % 12 ==
 export async function automationState() {
   const s = await read();
   const t = ist();
-  const [y, m] = t.day.split("-").map(Number);
-  const nextMonthly = t.dom === 1 && t.hour < MONTHLY_HOUR ? t.day : new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
   const mon = mondayOf(t.day, t.weekday);
   const nextWeekly = t.weekday === 1 && t.hour < WEEKLY_HOUR ? t.day : shiftDay(mon, 7);
+  const { reportSchedule: rs, calendarSchedule: cs } = s.config;
   return {
     config: s.config,
     recent: s.log.slice(-10).reverse(),
-    next: { monthly: nextText(nextMonthly, MONTHLY_HOUR), weekly: nextText(nextWeekly, WEEKLY_HOUR) },
+    next: { monthly: whenText(nextRun(rs)), weekly: nextText(nextWeekly, WEEKLY_HOUR), calendar: whenText(nextRun(cs)) },
+    scheduleText: { monthly: scheduleText(rs), calendar: scheduleText(cs) },
     mailReady: mailReady(),
   };
 }
@@ -492,7 +624,7 @@ export const CALENDAR_DAYS = [7, 14, 30, 60];
 const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 
 /** What the planning calendar has planned from today for `days` days (rows marked Published or without a topic are left out). */
-export async function calendarMail(days = 30, now = Date.now()): Promise<Pick<Mail, "subject" | "html"> & { posts: number }> {
+export async function calendarMail(days = 30, now = Date.now(), scheduled = false): Promise<Pick<Mail, "subject" | "html"> & { posts: number }> {
   const from = ist(now).day;
   const to = shiftDay(from, Math.max(1, days) - 1);
   const rows = (await readCal("plan"))
@@ -514,7 +646,7 @@ export async function calendarMail(days = 30, now = Date.now()): Promise<Pick<Ma
 <p style="margin:0 0 16px;color:#4b5563">${rows.length ? `${rows.length} post${rows.length === 1 ? "" : "s"} planned` : "Nothing planned"} for ${escHtml(range)} (posts already marked Published are left out).</p>
 ${rows.length ? `<table style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr style="background:#f3f4f6;text-align:left"><th style="padding:8px 12px">Date</th><th style="padding:8px 12px">Post</th><th style="padding:8px 12px">Platform</th><th style="padding:8px 12px">Account</th><th style="padding:8px 12px">Format</th><th style="padding:8px 12px">Status</th></tr></thead><tbody>${body}</tbody></table>` : ""}
 <p style="margin:18px 0 0"><a href="${baseUrl()}/calendar" style="color:#2563eb;font-weight:600">Open the planning calendar</a></p>
-<p style="margin:12px 0 0;font-size:12px;color:#6b7280">Sent by hand from the TRITORC social dashboard (Settings, Automations) to the addresses on the automation list.</p></div>`;
+<p style="margin:12px 0 0;font-size:12px;color:#6b7280">${scheduled ? "Sent on its schedule" : "Sent by hand"} from the TRITORC social dashboard (Settings, Automations) to the addresses on the automation list.</p></div>`;
   return { subject: `TRITORC planning calendar · ${rows.length} post${rows.length === 1 ? "" : "s"} planned, ${range}`, html, posts: rows.length };
 }
 

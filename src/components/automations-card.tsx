@@ -6,6 +6,7 @@ import { Button, Card, CardHeader } from "@/components/ui";
 import { COUNTRIES, DEFAULT_COUNTRIES } from "@/lib/cal";
 import { cn } from "@/lib/cn";
 import { extractEmails } from "@/lib/emails";
+import { ScheduleEditor, type CalendarSchedule, type ReminderCfg, type Schedule } from "@/components/schedule-editor";
 
 type Kind = "monthly";
 interface Recipient {
@@ -20,17 +21,13 @@ interface Config {
   autoPublish: boolean;
   festivalIdeas: boolean;
   festivalCountries: string[];
-}
-interface ReminderCfg {
-  enabled: boolean;
-  recipients: { id: string; email: string }[];
-  daysBefore: number[];
-  hour: number;
+  reportSchedule: Schedule;
+  calendarSchedule: CalendarSchedule;
 }
 interface State {
   config: Config;
   recent: { key: string; at: string; what: string; to: number; test?: boolean; skipped?: string }[];
-  next: { monthly: string; weekly: string };
+  next: { monthly: string; weekly: string; calendar: string };
   mailReady: boolean;
 }
 
@@ -148,6 +145,25 @@ export function AutomationsCard() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Saves the Schedule section: the two automation schedules, and the posting-reminder timing when it changed. */
+  async function saveSchedule(v: { report: Schedule; calendar: CalendarSchedule; rem: ReminderCfg | null }) {
+    if (!st) return false;
+    if (!(await save({ ...st.config, reportSchedule: v.report, calendarSchedule: v.calendar }))) return false;
+    if (v.rem && rem && JSON.stringify([v.rem.enabled, v.rem.hour, v.rem.daysBefore]) !== JSON.stringify([rem.enabled, rem.hour, rem.daysBefore])) {
+      try {
+        const r = await fetch("/api/reminders", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...rem, enabled: v.rem.enabled, hour: v.rem.hour, daysBefore: v.rem.daysBefore }) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || "Could not save the posting reminder timing");
+        setRem(j.config);
+      } catch (e) {
+        setMsg({ ok: false, text: `Schedule saved, but not the posting reminder timing: ${e instanceof Error ? e.message : "error"}` });
+        return false;
+      }
+    }
+    setMsg({ ok: true, text: "Schedule saved" });
+    return true;
   }
 
   async function sendCalendar() {
@@ -311,12 +327,16 @@ export function AutomationsCard() {
               </div>
             )}
             <div>
-              <p className={head}>When</p>
-              <ul className="space-y-1 text-[13px]">
-                <li>
-                  <b>Monthly report</b> · last month&apos;s report, on the 1st at 10 am India time <span className="text-muted">(next: {st.next.monthly})</span>
-                </li>
-              </ul>
+              <ScheduleEditor
+                key={JSON.stringify([c.reportSchedule, c.calendarSchedule, rem?.enabled, rem?.hour, rem?.daysBefore])}
+                report={c.reportSchedule}
+                calendar={c.calendarSchedule}
+                rem={rem}
+                next={st.next}
+                disabled={busy}
+                onSave={saveSchedule}
+              />
+              <p className={`${head} mt-4`}>Preview and send now</p>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
                 <span className="text-muted">Preview:</span>
                 {KINDS.map((k) => (
