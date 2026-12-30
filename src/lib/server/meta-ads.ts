@@ -1,4 +1,5 @@
 import type { AdRow } from "../types";
+import { savedAdsToken } from "./meta-ads-token";
 
 /**
  * Live Meta (Facebook + Instagram) ad performance from the Marketing API.
@@ -6,7 +7,7 @@ import type { AdRow } from "../types";
  *
  * Environment:
  *   META_ADS_ACCESS_TOKEN a token with the `ads_read` permission (System User token, never expires);
- *                         falls back to META_ACCESS_TOKEN when not set
+ *                         or the token an administrator saved in Settings > Meta Ads; falls back to META_ACCESS_TOKEN
  *   META_AD_ACCOUNT_ID    the ad account, with or without the `act_` prefix
  *   META_GRAPH_VERSION    optional, default v23.0
  *
@@ -35,6 +36,10 @@ export interface MetaAdsResult {
 }
 
 let cache: { at: number; data: MetaAdsLive } | null = null;
+/** Forget the last sync, e.g. after a new token is saved in Settings. */
+export function resetMetaAdsCache() {
+  cache = null;
+}
 
 interface GraphError {
   error?: { message?: string; code?: number };
@@ -86,7 +91,7 @@ function leadsOf(actions: InsightRow["actions"]): number {
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 export async function fetchMetaAds(force = false): Promise<MetaAdsResult> {
-  const token = process.env.META_ADS_ACCESS_TOKEN?.trim() || process.env.META_ACCESS_TOKEN?.trim();
+  const token = process.env.META_ADS_ACCESS_TOKEN?.trim() || savedAdsToken() || process.env.META_ACCESS_TOKEN?.trim();
   const rawId = process.env.META_AD_ACCOUNT_ID?.trim();
   if (!token || !rawId) return { configured: false };
   const account = rawId.startsWith("act_") ? rawId : `act_${rawId}`;

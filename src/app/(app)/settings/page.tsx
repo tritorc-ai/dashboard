@@ -3,6 +3,7 @@
 import { useCal, useMe } from "@/components/cal-ui";
 import { AutomationsCard } from "@/components/automations-card";
 import { AskClaudeCard } from "@/components/ask-claude-card";
+import { MetaAdsCard } from "@/components/meta-ads-card";
 import { TagRulesCard } from "@/components/tag-rules-card";
 import { useEffect, useState } from "react";
 import { CircleDot, FileUp, RefreshCw, Trash2 } from "lucide-react";
@@ -354,6 +355,8 @@ export default function SettingsPage() {
         {canEdit && <AutomationsCard />}
 
         {isAdmin && <AskClaudeCard />}
+
+        {isAdmin && <MetaAdsCard />}
 
         <Card className="lg:col-span-2">
           <CardHeader title="Removed items" />
